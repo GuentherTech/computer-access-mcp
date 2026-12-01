@@ -44,20 +44,30 @@ In the app you can add services, rename them, and turn each one on or off. **Sto
 3. Leave **Cua Driver executable** blank to search PATH and Cua's standard Windows install folder. For other locations, enter the full executable path.
 4. Select **Save** and reconnect your assistant so it discovers the new tools.
 
-Every service exposes the same Cua tools with a `cua_` prefix, alongside `powershell`. The assistant can read app state, receive screenshots, click, and type. Your MCP client must pass image tool results to a vision-capable model for screenshot-based tasks. Cua's bundled guides are available as MCP resources on driver versions that provide them.
+Every service exposes the desktop and session tools supported by the installed Cua Driver, with a `cua_` prefix, alongside `powershell`. The assistant can read app state, receive screenshots, click, and type. It operates browser windows through the same desktop controls. Browser profile setup, driver configuration, updates, and recording tools are excluded from the model's catalog.
+
+Use `cua_start_session` to begin a named task, repeat its label on calls that accept `session`, inspect it with `cua_get_session` or `cua_list_sessions`, and finish with `cua_end_session`. Sessions share one driver connection; each assistant should manage only its own named task.
+
+Visible desktop tasks default to screenshots and pixel targeting: observe, act, then capture again to verify. The accessibility tree is optional with `include_accessibility=true`, bounded to 250 elements and depth 12. A query or explicit tree bounds also opts in. Locked-desktop and input-delivery failures require stopping and reporting, without silently switching to PowerShell or an API.
+
+Screenshots use JPEG to reduce payload size while preserving their pixel dimensions and action coordinates. Set `image_format` to `png` for PNG output. Desktop captures default to `image_only=true`. Set `image_only=false` to include the driver's text and structured metadata. Window snapshots return only the image by default; requesting accessibility includes its tree.
+
+Your MCP client must pass image tool results to a vision-capable model. Cua's bundled guides are available as MCP resources on driver versions that provide them.
 
 The app starts `cua-driver mcp` on the first authenticated request and shares that process across services. Cua Driver is installed and updated separately. Run the app in your signed-in Windows desktop session. Background interaction depends on the target application.
 
 If Cua cannot start, the endpoint returns HTTP 503. Correct the executable path or disable computer use to restore the PowerShell-only endpoint. See [computer use reference](docs/reference.md#computer-use-with-cua).
+
+Before computer use, the assistant must read `computer-access://guides/computer-use` or call `computer_read_guide`. The guide adapts Hermes Agent's capture, element targeting, verification, and escalation workflow to these tools. It returns a `guide_receipt` required on every Cua call. Calls without a valid receipt are refused before reaching Cua. Receipts belong to a service and driver connection; read again after a driver restart.
 
 ## Limits
 
 - Each call starts a fresh PowerShell process. Variables and the current folder don't carry over between calls.
 - A call can run for at most 2 minutes. For longer work, the assistant starts a background process and checks on it later.
 - Up to four commands run at once, across all services. Others wait their turn.
-- Cua tool calls run one at a time across all services and have a 120-second limit, including queue time.
+- Cua tool calls run one at a time across all services. They have a 25-second limit and wait at most two seconds for another call to finish.
 - The desktop app runs on Windows only.
-- Nothing keeps a history of the commands that ran.
+- Command and computer-use call history is not retained.
 
 ## Try it without installing
 

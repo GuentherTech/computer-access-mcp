@@ -16,6 +16,9 @@ searching, listing, and editing files, running programs, inspecting processes,
 system administration, and network requests originating on this PC. Use the
 cua_ tools for graphical interaction when available. Use PowerShell cmdlets
 such as Get-Content, Set-Content, Get-ChildItem, and Select-String for file access.
+For visible desktop tasks, use screenshot-first Cua and visually verify results.
+Stop and report locked-desktop or unreliable input-delivery failures. Do not
+silently substitute PowerShell or an API for a failed visible-desktop task.
 Every call starts a fresh PowerShell 7 process. Variables and the current directory
 do not persist. Set working_directory explicitly or use absolute paths. The default
 directory is the server's configured working folder. Commands run as the user who
@@ -70,6 +73,9 @@ func authenticateMCP(token string, next http.Handler) http.Handler {
 		// Older MCP protocol versions detach tool contexts from the HTTP request.
 		// Preserve the request context so disconnects and shutdown stop commands too.
 		r = r.WithContext(context.WithValue(r.Context(), requestContextKey{}, r.Context()))
+		if r.Context().Value(guideScopeKey{}) == nil {
+			r = r.WithContext(context.WithValue(r.Context(), guideScopeKey{}, string(expected[:])))
+		}
 		next.ServeHTTP(w, r)
 	})
 }

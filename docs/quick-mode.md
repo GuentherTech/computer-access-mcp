@@ -24,7 +24,7 @@ The server uses the [official Go MCP SDK](https://github.com/modelcontextprotoco
 
 ## PowerShell tool
 
-The built-in tool is `powershell`. Enabling `-computer-use` adds the forwarded `cua_` tools described in the [computer use reference](reference.md#computer-use-with-cua).
+The built-in command tool is `powershell`. Enabling `-computer-use` adds the forwarded `cua_` desktop tools described in the [computer use reference](reference.md#computer-use-with-cua).
 
 | Parameter | Required | Meaning |
 | --- | --- | --- |

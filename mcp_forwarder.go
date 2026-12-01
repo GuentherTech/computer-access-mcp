@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,11 +16,18 @@ import (
 
 // stdioConfig is internal. The desktop app currently exposes only Cua.
 type stdioConfig struct {
-	Prefix  string
-	Command string
-	Args    []string
-	Dir     string
-	lookup  func(string) (string, error)
+	Prefix           string
+	Command          string
+	Args             []string
+	Dir              string
+	lookup           func(string) (string, error)
+	prepareArguments func(string, json.RawMessage) (json.RawMessage, error)
+	prepareResult    func(string, json.RawMessage, *mcp.CallToolResult) (*mcp.CallToolResult, error)
+	describeTool     func(*mcp.Tool)
+	acceptTool       func(*mcp.Tool) bool
+	callTimeout      time.Duration
+	queueTimeout     time.Duration
+	requireGuide     bool
 }
 
 // stdioForwarder owns one subprocess and serializes calls across all services.
@@ -137,6 +145,10 @@ func (f *stdioForwarder) connect(requestCtx context.Context) (_ http.Handler, _ 
 }
 
 func (f *stdioForwarder) register(ctx context.Context, server *mcp.Server, session *mcp.ClientSession) (err error) {
+	var guide *computerGuide
+	if f.config.requireGuide {
+		guide = newComputerGuide()
+	}
 	// The SDK panics on malformed upstream schemas and URI templates. Treat a bad
 	// catalog as an unavailable integration rather than terminating the host.
 	defer func() {
@@ -153,17 +165,28 @@ func (f *stdioForwarder) register(ctx context.Context, server *mcp.Server, sessi
 			if listErr != nil {
 				return listErr
 			}
+			if f.config.acceptTool != nil && !f.config.acceptTool(tool) {
+				continue
+			}
 			forwarded := *tool
+			if f.config.describeTool != nil {
+				f.config.describeTool(&forwarded)
+			}
 			forwarded.Name = f.config.Prefix + tool.Name
+			if guide != nil {
+				guide.describe(&forwarded)
+			}
 			name := tool.Name
 			server.AddTool(&forwarded, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-				ctx, cancel := f.callContext(ctx)
-				defer cancel()
-				if err := f.acquire(ctx); err != nil {
-					return nil, err
+				params := req.Params
+				if guide != nil {
+					var err error
+					params, err = guide.authorize(ctx, params)
+					if err != nil {
+						return toolFailure("guide_required", err.Error()), nil
+					}
 				}
-				defer func() { <-f.calls }()
-				return session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: req.Params.Arguments, Meta: forwardMeta(req.Params.Meta), InputResponses: req.Params.InputResponses, RequestState: req.Params.RequestState})
+				return f.callTool(ctx, session, name, params)
 			})
 		}
 	}
@@ -188,12 +211,52 @@ func (f *stdioForwarder) register(ctx context.Context, server *mcp.Server, sessi
 			server.AddResourceTemplate(template, read)
 		}
 	}
+	if guide != nil {
+		guide.register(server)
+	}
 	return nil
+}
+
+func (f *stdioForwarder) callTool(ctx context.Context, session *mcp.ClientSession, name string, params *mcp.CallToolParamsRaw) (result *mcp.CallToolResult, err error) {
+	ctx, cancel := f.callContext(ctx)
+	defer cancel()
+	arguments := params.Arguments
+	if f.config.prepareArguments != nil {
+		arguments, err = f.config.prepareArguments(name, arguments)
+		if err != nil {
+			return nil, err
+		}
+	}
+	queueCtx := ctx
+	if f.config.queueTimeout > 0 {
+		var stopWaiting context.CancelFunc
+		queueCtx, stopWaiting = context.WithTimeout(ctx, f.config.queueTimeout)
+		defer stopWaiting()
+	}
+	if err := f.acquire(queueCtx); err != nil {
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			return toolFailure("busy", "Computer use is busy with another call. This action was not sent. Wait for that call to finish, then inspect the current state."), nil
+		}
+		return nil, err
+	}
+	defer func() { <-f.calls }()
+	result, err = session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments, Meta: forwardMeta(params.Meta), InputResponses: params.InputResponses, RequestState: params.RequestState})
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return toolFailure("timeout", "Computer use timed out. The action may have reached the app; inspect the current state before retrying. For slow UI trees, use cua_get_desktop_state or a bounded cua_get_window_state with a query."), nil
+	}
+	if err == nil && f.config.prepareResult != nil {
+		result, err = f.config.prepareResult(name, params.Arguments, result)
+	}
+	return result, err
 }
 
 func (f *stdioForwarder) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := toolRequestContext(ctx)
-	ctx, timeout := context.WithTimeout(ctx, 120*time.Second)
+	limit := f.config.callTimeout
+	if limit <= 0 {
+		limit = 120 * time.Second
+	}
+	ctx, timeout := context.WithTimeout(ctx, limit)
 	stop := context.AfterFunc(f.ctx, timeout)
 	return ctx, func() { stop(); timeout(); cancel() }
 }
@@ -257,7 +320,8 @@ type computerMCPHost struct {
 }
 
 func newComputerMCPHost(token string, shell *powerShell) *computerMCPHost {
-	host := &computerMCPHost{shell: shell, base: mcpTransport(newMCPServer(shell, instructions))}
+	host := &computerMCPHost{shell: shell}
+	host.base = mcpTransport(newMCPServer(shell, instructions))
 	host.handler = authenticateMCP(token, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host.mu.RLock()
 		upstream := host.upstream
@@ -294,8 +358,15 @@ func (h *computerMCPHost) configure(config computerUseConfig) {
 		executable = "cua-driver"
 	}
 	h.upstream = newStdioForwarder(stdioConfig{Prefix: "cua_", Command: executable, Args: []string{"mcp"}, Dir: h.shell.workdir, lookup: findCuaDriver}, func(extra string) *mcp.Server {
-		return newMCPServer(h.shell, instructions+"\nWhen listed, read skill://cua-driver/SKILL.md and its Windows guide with resources/read before computer use.\n"+extra)
+		return newMCPServer(h.shell, instructions+"\n"+cuaInstructions+extra)
 	})
+	h.upstream.config.prepareArguments = prepareCuaArguments
+	h.upstream.config.prepareResult = prepareCuaResult
+	h.upstream.config.describeTool = describeCuaTool
+	h.upstream.config.acceptTool = acceptCuaTool
+	h.upstream.config.requireGuide = true
+	h.upstream.config.callTimeout = 25 * time.Second
+	h.upstream.config.queueTimeout = 2 * time.Second
 }
 
 func (h *computerMCPHost) close() {

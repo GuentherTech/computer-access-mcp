@@ -196,6 +196,7 @@ func (a *agent) serveService(w http.ResponseWriter, r *http.Request) {
 	stop := context.AfterFunc(runtime.ctx, cancel)
 	defer stop()
 	r = r.WithContext(ctx)
+	r = r.WithContext(context.WithValue(r.Context(), guideScopeKey{}, s.ID))
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
 	r.Header.Del("X-Relay-Service-ID")
 	r.Header.Del("X-Relay-URL-ID")

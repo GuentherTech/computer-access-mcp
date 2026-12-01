@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -32,12 +34,27 @@ func TestMCPForwarderChild(t *testing.T) {
 	server.AddTool(&mcp.Tool{Name: "observe", Description: "Observe pixels", InputSchema: schema, OutputSchema: json.RawMessage(`{"type":"object"}`), Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: []byte{137, 80, 78, 71}}, &mcp.TextContent{Text: string(req.Params.Arguments)}}, StructuredContent: map[string]any{"pid": os.Getpid()}, Meta: mcp.Meta{"fixture": true}}, nil
 	})
+	server.AddTool(&mcp.Tool{Name: "get_window_state", InputSchema: json.RawMessage(`{"type":"object","properties":{"max_elements":{"type":"integer"},"max_depth":{"type":"integer"}}}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(req.Params.Arguments)}}}, nil
+	})
+	server.AddTool(&mcp.Tool{Name: "get_desktop_state", InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var capture bytes.Buffer
+		if err := png.Encode(&capture, image.NewRGBA(image.Rect(0, 0, 800, 450))); err != nil {
+			return nil, err
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: capture.Bytes()}, &mcp.TextContent{Text: "fixture desktop"}}, StructuredContent: map[string]any{"screenshot_width": 800}}, nil
+	})
 	server.AddTool(&mcp.Tool{Name: "block", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		_ = os.WriteFile("started", []byte("yes"), 0600)
 		<-ctx.Done()
 		_ = os.WriteFile("canceled", []byte("yes"), 0600)
 		return nil, ctx.Err()
 	})
+	for _, name := range []string{"verify_state", "set_window_frame", "clipboard_read", "clipboard_write"} {
+		server.AddTool(&mcp.Tool{Name: name, InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":true}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(req.Params.Arguments)}}}, nil
+		})
+	}
 	server.AddTool(&mcp.Tool{Name: "error", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "expected tool failure"}}}, nil
 	})
@@ -104,7 +121,7 @@ func TestMCPForwarding(t *testing.T) {
 			t.Fatal("unprefixed tool exposed")
 		}
 	}
-	if len(listed.Tools) != 6 || observe == nil || observe.Description != "Observe pixels" || !observe.Annotations.ReadOnlyHint || observe.OutputSchema == nil {
+	if len(listed.Tools) != 12 || observe == nil || observe.Description != "Observe pixels" || !observe.Annotations.ReadOnlyHint || observe.OutputSchema == nil {
 		t.Fatalf("catalog not preserved: %s", data)
 	}
 	if _, ok := observe.InputSchema.(map[string]any)["properties"].(map[string]any)["label"]; !ok {
@@ -322,9 +339,9 @@ func TestComputerUseServiceLifecycle(t *testing.T) {
 
 func TestInstalledCuaDriver(t *testing.T) {
 	if os.Getenv("TEST_CUA_DRIVER") != "1" {
-		t.Skip("set TEST_CUA_DRIVER=1 for read-only installed-driver interoperability")
+		t.Skip("set TEST_CUA_DRIVER=1 for installed-driver interoperability")
 	}
-	path, err := exec.LookPath("cua-driver")
+	path, err := findCuaDriver("cua-driver")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,11 +362,34 @@ func TestInstalledCuaDriver(t *testing.T) {
 	if !strings.Contains(string(result["tools"]), "cua_get_window_state") {
 		t.Fatal("Cua window observation tool missing")
 	}
-	result, err = rpcRequest(server.URL+"/mcp", "tools/call", map[string]any{"name": "cua_list_apps", "arguments": map[string]any{}})
+	guide := rpc(t, server.URL+"/mcp", "tools/call", map[string]any{"name": "computer_read_guide", "arguments": map[string]any{}})
+	receipt := regexp.MustCompile(`guide_receipt: ([A-Za-z0-9_-]+)`).FindSubmatch(guide["content"])
+	if len(receipt) != 2 {
+		t.Fatal("guide receipt missing")
+	}
+	result, err = rpcRequest(server.URL+"/mcp", "tools/call", map[string]any{"name": "cua_list_apps", "arguments": map[string]any{"guide_receipt": string(receipt[1])}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(result["isError"]) == "true" {
 		t.Fatal("installed driver returned a tool error for list_apps")
 	}
+	label := fmt.Sprintf("computer-access-check-%d", time.Now().UnixNano())
+	callSession := func(name string, args map[string]any) {
+		t.Helper()
+		args["guide_receipt"] = string(receipt[1])
+		result, err := rpcRequest(server.URL+"/mcp", "tools/call", map[string]any{"name": name, "arguments": args})
+		if err != nil || string(result["isError"]) == "true" {
+			t.Fatalf("%s failed: %v", name, err)
+		}
+	}
+	for _, name := range []string{"start_session", "get_session", "list_sessions", "end_session"} {
+		if !strings.Contains(string(rpc(t, server.URL+"/mcp", "tools/list", map[string]any{})["tools"]), "cua_"+name) {
+			t.Fatalf("session control missing: %s", name)
+		}
+	}
+	callSession("cua_start_session", map[string]any{"session": label})
+	defer callSession("cua_end_session", map[string]any{"session": label})
+	callSession("cua_get_session", map[string]any{"session": label})
+	callSession("cua_list_sessions", map[string]any{"limit": 20})
 }
