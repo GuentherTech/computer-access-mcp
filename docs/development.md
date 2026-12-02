@@ -8,7 +8,7 @@ Install Go 1.25 or later on Windows, then build:
 go build -o dist/computer-access-mcp.exe .
 ```
 
-That build opens a console window. For the desktop build without a console, run `make build`. The checked-in Windows resource file supplies the icon, so normal builds need no resource compiler.
+That build opens a console window. Run `make build` to produce the desktop app and the portable `dist/computer-access-assist.exe` helper without console windows. The checked-in Windows resource file supplies the icon, so normal builds need no resource compiler.
 
 ## Build the installer
 
@@ -18,7 +18,7 @@ You need GNU Make, [Inno Setup 6](https://jrsoftware.org/isinfo.php), and cloudf
 make installer
 ```
 
-This writes `dist/computer-access-setup.exe`. It contains the desktop app, cloudflared, a Start menu shortcut, and the standard Inno Setup uninstaller. PowerShell 7 is not bundled. Users install it separately.
+This writes `dist/computer-access-setup.exe`. It installs the desktop app, the portable Quick Assist helper, cloudflared, a Start menu shortcut, and the standard Inno Setup uninstaller. Install PowerShell 7 separately.
 
 The Makefile finds cloudflared on PATH and looks for Inno Setup in its default install folder. Override either path if yours differ:
 

@@ -35,6 +35,7 @@ type agentConfig struct {
 	EnrollmentKey   string            `json:"enrollment_key,omitempty"`
 	Enabled         bool              `json:"enabled"`
 	ComputerUse     computerUseConfig `json:"computer_use,omitempty"`
+	HideLocal       bool              `json:"hide_local,omitempty"`
 	Services        []serviceConfig   `json:"services"`
 }
 
@@ -59,6 +60,10 @@ type agent struct {
 	builtinToken   string
 	builtinHandler http.Handler
 	builtinHost    *computerMCPHost
+	assist         assistState
+	localAccess    context.Context
+	stopLocal      context.CancelFunc
+	hostname       string
 }
 
 func defaultConfigPath() (string, error) {
@@ -74,11 +79,11 @@ func openAgent(path string) (*agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &agent{path: path, unlock: unlock, wake: make(chan struct{}, 1), runtimes: map[string]serviceRuntime{}}
+	hostname, _ := os.Hostname()
+	a := &agent{path: path, unlock: unlock, wake: make(chan struct{}, 1), runtimes: map[string]serviceRuntime{}, hostname: hostname}
 	err = persist.Load(path, &a.config, true)
 	if errors.Is(err, os.ErrNotExist) {
-		name, _ := os.Hostname()
-		a.config = agentConfig{Version: 1, DeviceID: link.NewID(), DeviceSecret: link.NewSecret(), ManagementToken: link.NewSecret(), Name: name, Mode: "cloudflare", Enabled: true, Services: []serviceConfig{newService("PowerShell MCP")}}
+		a.config = agentConfig{Version: 1, DeviceID: link.NewID(), DeviceSecret: link.NewSecret(), ManagementToken: link.NewSecret(), Name: hostname, Mode: "cloudflare", Enabled: true, Services: []serviceConfig{newService("PowerShell MCP")}}
 		err = persist.Save(path, a.config, true)
 	}
 	if err != nil {
@@ -175,10 +180,18 @@ func (a *agent) mutate(fn func(*agentConfig) error) error {
 	if err := fn(&c); err != nil {
 		return err
 	}
+	if !strings.EqualFold(c.Name, a.config.Name) && a.labelTakenLocked(c.Name, "") {
+		return errors.New("a Quick Assist device already uses that label")
+	}
 	if err := persist.Save(a.path, c, true); err != nil {
 		return fmt.Errorf("save configuration: %w", err)
 	}
+	previous := a.config
 	a.config = c
+	if !c.Enabled || c.Mode != previous.Mode || c.RelayURL != previous.RelayURL || c.Cloudflared != previous.Cloudflared {
+		a.clearAssistLocked()
+		a.connected = false
+	}
 	a.applyRuntimesLocked()
 	select {
 	case a.wake <- struct{}{}:
@@ -188,6 +201,14 @@ func (a *agent) mutate(fn func(*agentConfig) error) error {
 }
 
 func (a *agent) applyRuntimesLocked() {
+	if a.config.Enabled && !a.config.HideLocal {
+		if a.localAccess == nil {
+			a.localAccess, a.stopLocal = context.WithCancel(context.Background())
+		}
+	} else if a.stopLocal != nil {
+		a.stopLocal()
+		a.localAccess, a.stopLocal = nil, nil
+	}
 	active := map[string]bool{}
 	for _, s := range a.config.Services {
 		if !a.config.Enabled || !s.Enabled {
@@ -215,13 +236,18 @@ func (a *agent) applyRuntimesLocked() {
 	}
 	if a.builtinHost != nil {
 		computer := a.config.ComputerUse
-		computer.Enabled = computer.Enabled && len(a.runtimes) > 0
+		computer.Enabled = computer.Enabled && a.localAccess != nil && len(a.runtimes) > 0
 		a.builtinHost.configure(computer)
 	}
 }
 
 func (a *agent) close() {
 	a.mu.Lock()
+	a.clearAssistLocked()
+	if a.stopLocal != nil {
+		a.stopLocal()
+		a.localAccess, a.stopLocal = nil, nil
+	}
 	for _, r := range a.runtimes {
 		r.cancel()
 	}

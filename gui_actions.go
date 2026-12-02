@@ -53,10 +53,11 @@ func (a *agent) desktopServiceAction(id, action string) error {
 }
 
 func (a *agent) saveDesktopConnection(mode, name, relayURL, key, cloudflared string) error {
-	return a.saveDesktopSettings(mode, name, relayURL, key, cloudflared, a.snapshot().ComputerUse)
+	config := a.snapshot()
+	return a.saveDesktopSettings(mode, name, relayURL, key, cloudflared, config.ComputerUse, config.HideLocal)
 }
 
-func (a *agent) saveDesktopSettings(mode, name, relayURL, key, cloudflared string, computer computerUseConfig) error {
+func (a *agent) saveDesktopSettings(mode, name, relayURL, key, cloudflared string, computer computerUseConfig, hideLocal bool) error {
 	if mode != "relay" && mode != "cloudflare" {
 		return errors.New("invalid connection mode")
 	}
@@ -80,6 +81,7 @@ func (a *agent) saveDesktopSettings(mode, name, relayURL, key, cloudflared strin
 		c.Cloudflared = strings.TrimSpace(cloudflared)
 		computer.Executable = strings.TrimSpace(computer.Executable)
 		c.ComputerUse = computer
+		c.HideLocal = hideLocal
 		if mode == "relay" {
 			c.RelayURL = base
 			if key != "" {

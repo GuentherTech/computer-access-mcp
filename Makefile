@@ -9,6 +9,7 @@ export CGO_ENABLED := 0
 
 build:
 	$(GO) build -trimpath -ldflags "-s -w -H=windowsgui" -o dist/computer-access-mcp.exe .
+	$(GO) build -tags assisthelper -trimpath -ldflags "-s -w -H=windowsgui" -o dist/computer-access-assist.exe .
 
 test:
 	$(GO) test ./...

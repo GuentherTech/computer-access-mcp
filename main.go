@@ -1,3 +1,5 @@
+//go:build !assisthelper
+
 package main
 
 import (

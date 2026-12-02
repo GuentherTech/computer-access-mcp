@@ -67,6 +67,7 @@ type desktopUI struct {
 	cloudflared    widget.Editor
 	cuaDriver      widget.Editor
 	computerUse    widget.Bool
+	exposeLocal    widget.Bool
 	relayMode      widget.Bool
 	settingsLoaded bool
 	quitting       bool
@@ -234,7 +235,13 @@ func (u *desktopUI) update(gtx layout.Context) {
 			return
 		}
 		if u.button("modal-save").Clicked(gtx) {
-			if u.modal == "service" {
+			if u.modal == "assist-label" {
+				err := u.agent.renameAssist(u.modalID, u.name.Text())
+				u.report(err)
+				if err == nil {
+					u.modal = ""
+				}
+			} else if u.modal == "service" {
 				err := u.agent.saveDesktopService("", u.name.Text())
 				u.report(err)
 				if err == nil {
@@ -259,6 +266,11 @@ func (u *desktopUI) update(gtx layout.Context) {
 		u.content.Position = layout.Position{}
 		u.loadSettings()
 	}
+	if u.button("tab-assist").Clicked(gtx) {
+		u.tab = "assist"
+		u.content.Position = layout.Position{}
+		u.errorText, u.message = "", ""
+	}
 	if u.button("agent-power").Clicked(gtx) {
 		u.report(u.agent.mutate(func(c *agentConfig) error { c.Enabled = !c.Enabled; return nil }))
 	}
@@ -270,7 +282,7 @@ func (u *desktopUI) update(gtx layout.Context) {
 		if u.relayMode.Value {
 			mode = "relay"
 		}
-		err := u.agent.saveDesktopSettings(mode, u.deviceName.Text(), u.relayURL.Text(), u.enrollmentKey.Text(), u.cloudflared.Text(), computerUseConfig{Enabled: u.computerUse.Value, Executable: u.cuaDriver.Text()})
+		err := u.agent.saveDesktopSettings(mode, u.deviceName.Text(), u.relayURL.Text(), u.enrollmentKey.Text(), u.cloudflared.Text(), computerUseConfig{Enabled: u.computerUse.Value, Executable: u.cuaDriver.Text()}, !u.exposeLocal.Value)
 		u.report(err)
 		if err == nil {
 			u.enrollmentKey.SetText("")
@@ -280,6 +292,10 @@ func (u *desktopUI) update(gtx layout.Context) {
 	if u.button("quit").Clicked(gtx) {
 		u.quitting = true
 		u.window.Perform(system.ActionClose)
+	}
+	if u.tab == "assist" {
+		u.updateAssist(gtx)
+		return
 	}
 	for _, s := range u.view.Services {
 		if u.button("select-" + s.ID).Clicked(gtx) {
@@ -353,6 +369,7 @@ func (u *desktopUI) loadSettings() {
 	u.relayURL.SetText(c.RelayURL)
 	u.cloudflared.SetText(c.Cloudflared)
 	u.computerUse.Value = c.ComputerUse.Enabled
+	u.exposeLocal.Value = !c.HideLocal
 	u.cuaDriver.SetText(c.ComputerUse.Executable)
 	u.relayMode.Value = c.Mode == "relay"
 	u.settingsLoaded = true
@@ -472,6 +489,9 @@ func (u *desktopUI) layout(gtx layout.Context) {
 					layout.Rigid(u.header),
 					layout.Rigid(layout.Spacer{Height: 12}.Layout),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						if u.tab == "assist" {
+							return u.assistLayout(gtx)
+						}
 						if u.tab == "connection" {
 							return u.content.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions { return u.connection(gtx) })
 						}
@@ -544,7 +564,7 @@ func (u *desktopUI) header(gtx layout.Context) layout.Dimensions {
 	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return row(gtx, u.btn("tab-services", "Services", u.tab == "services"), u.btn("tab-connection", "Settings", u.tab == "connection"))
+			return row(gtx, u.btn("tab-services", "Services", u.tab == "services"), u.btn("tab-assist", "Quick Assist", u.tab == "assist"), u.btn("tab-connection", "Settings", u.tab == "connection"))
 		}),
 		layout.Rigid(layout.Spacer{Width: 12}.Layout),
 		layout.Flexed(1, u.label(u.view.Name+" / "+status, 12, false, guiMuted)),
@@ -658,6 +678,8 @@ func (u *desktopUI) connection(gtx layout.Context) layout.Dimensions {
 		u.loadSettings()
 	}
 	children := []layout.Widget{u.field("Device", &u.deviceName, "Hostname"), func(gtx layout.Context) layout.Dimensions {
+		return material.CheckBox(u.theme, &u.exposeLocal, "Expose this computer").Layout(gtx)
+	}, func(gtx layout.Context) layout.Dimensions {
 		return material.CheckBox(u.theme, &u.relayMode, "Hosted relay").Layout(gtx)
 	}}
 	if !u.relayMode.Value {
@@ -695,12 +717,16 @@ func (u *desktopUI) modalContent(gtx layout.Context) layout.Dimensions {
 			return row(gtx, u.btn("modal-cancel", "Cancel", false), u.btn("modal-save", "Confirm", true))
 		})
 	}
-	children := []layout.Widget{u.label("Add service", 14, true, guiInk), u.editor(&u.name, "Name")}
+	title, save := "Add service", "Add"
+	if u.modal == "assist-label" {
+		title, save = "Rename computer", "Save"
+	}
+	children := []layout.Widget{u.label(title, 14, true, guiInk), u.editor(&u.name, "Name")}
 	if u.errorText != "" {
 		children = append(children, u.label(u.errorText, 13, false, guiRed))
 	}
 	children = append(children, func(gtx layout.Context) layout.Dimensions {
-		return row(gtx, u.btn("modal-cancel", "Cancel", false), u.btn("modal-save", "Add", true))
+		return row(gtx, u.btn("modal-cancel", "Cancel", false), u.btn("modal-save", save, true))
 	})
 	return column(gtx, children...)
 }

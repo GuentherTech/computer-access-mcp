@@ -35,6 +35,7 @@ Name: "startup"; Description: "Start at login"; Flags: unchecked
 
 [Files]
 Source: "..\dist\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\computer-access-assist.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#CloudflaredPath}"; DestDir: "{app}"; DestName: "cloudflared.exe"; Flags: ignoreversion
 
 [Icons]

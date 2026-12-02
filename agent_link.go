@@ -144,7 +144,13 @@ func (a *agent) connectOnce(ctx context.Context, c agentConfig) error {
 		return err
 	}
 	defer session.Close()
-	server := &http.Server{Handler: http.HandlerFunc(a.serveService), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 32 << 10, BaseContext: func(net.Listener) context.Context { return connectionCtx }}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/assist/"+c.DeviceID {
+			a.acceptAssist(w, r, "relay")
+			return
+		}
+		a.serveService(w, r)
+	}), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 32 << 10, BaseContext: func(net.Listener) context.Context { return connectionCtx }}
 	server.SetKeepAlivesEnabled(false)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(muxListener{session}) }()

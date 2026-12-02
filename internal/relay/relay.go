@@ -104,11 +104,41 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.connect(w, r)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/v1/assist/") {
+		s.forwardAssist(w, r)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/s/") {
 		s.forward(w, r)
 		return
 	}
 	http.NotFound(w, r)
+}
+
+func (s *Server) forwardAssist(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/v1/assist/")
+	if !link.ValidID(id) || r.Method != http.MethodGet || r.ContentLength != 0 || r.Header.Get("Origin") != "" ||
+		!strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || !link.ValidID(link.Bearer(r)) {
+		http.NotFound(w, r)
+		return
+	}
+	s.mu.RLock()
+	session := s.sessions[id]
+	online := !s.closing && s.db.Devices[id].Manifest.Enabled
+	s.mu.RUnlock()
+	if !online || session == nil || session.IsClosed() {
+		http.Error(w, "Quick Assist host is offline", http.StatusServiceUnavailable)
+		return
+	}
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = "http"
+			pr.Out.URL.Host = "agent"
+			pr.Out.Host = "agent"
+		},
+		Transport: link.Transport{Session: session},
+	}
+	proxy.ServeHTTP(w, r)
 }
 
 func deny(w http.ResponseWriter) {

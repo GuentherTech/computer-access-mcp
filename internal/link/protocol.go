@@ -93,6 +93,14 @@ type streamBody struct {
 
 func (b *streamBody) Close() error { b.stop(); b.stream.Close(); return b.ReadCloser.Close() }
 
+type upgradedStream struct {
+	*streamBody
+	reader *bufio.Reader
+}
+
+func (s *upgradedStream) Read(p []byte) (int, error)  { return s.reader.Read(p) }
+func (s *upgradedStream) Write(p []byte) (int, error) { return s.stream.Write(p) }
+
 // Transport dedicates one multiplexed stream to each proxied HTTP request.
 type Transport struct{ Session *yamux.Session }
 
@@ -111,12 +119,17 @@ func (t Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		stream.Close()
 		return nil, err
 	}
-	response, err := http.ReadResponse(bufio.NewReader(stream), r)
+	reader := bufio.NewReader(stream)
+	response, err := http.ReadResponse(reader, r)
 	if err != nil {
 		stop()
 		stream.Close()
 		return nil, err
 	}
-	response.Body = &streamBody{ReadCloser: response.Body, stream: stream, stop: stop}
+	body := &streamBody{ReadCloser: response.Body, stream: stream, stop: stop}
+	response.Body = body
+	if response.StatusCode == http.StatusSwitchingProtocols {
+		response.Body = &upgradedStream{streamBody: body, reader: reader}
+	}
 	return response, nil
 }

@@ -35,11 +35,24 @@ func newHandler(token string, shell *powerShell) http.Handler {
 }
 
 func newMCPServer(shell *powerShell, serverInstructions string) *mcp.Server {
+	return newRoutedMCPServer(shell, serverInstructions, nil)
+}
+
+func newRoutedMCPServer(shell *powerShell, serverInstructions string, a *agent) *mcp.Server {
+	if a != nil {
+		serverInstructions += "\nCall list_devices to discover exposed computers. Pass the device label or ID to powershell for a specific computer. " +
+			"If device is omitted, PowerShell targets the main computer when exposed. Use device_list_tools and device_call_tool for desktop tools on assisted computers. Built-in cua_ tools target the main computer."
+	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "computer-access-mcp", Version: "0.1.0"}, &mcp.ServerOptions{Instructions: serverInstructions})
-	mcp.AddTool(server, &mcp.Tool{
+	tool := &mcp.Tool{
 		Name:        "powershell",
-		Description: "Run a noninteractive PowerShell 7 script on the user's PC for file reads, writes, searches, and process management. Each call starts a new process. Returns stdout, stderr, exit code, timeout, and truncation status.",
-	}, shell.call)
+		Description: "Run a noninteractive PowerShell 7 script on a computer for file reads, writes, searches, and process management. Each call starts a new process. Returns stdout, stderr, exit code, timeout, and truncation status.",
+	}
+	if a == nil {
+		mcp.AddTool(server, tool, shell.call)
+	} else {
+		registerDeviceTools(server, tool, shell, a)
+	}
 	return server
 }
 

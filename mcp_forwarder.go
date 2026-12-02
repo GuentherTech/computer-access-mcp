@@ -317,11 +317,18 @@ type computerMCPHost struct {
 	base     http.Handler
 	handler  http.Handler
 	upstream *stdioForwarder
+	build    func(string) *mcp.Server
 }
 
 func newComputerMCPHost(token string, shell *powerShell) *computerMCPHost {
-	host := &computerMCPHost{shell: shell}
-	host.base = mcpTransport(newMCPServer(shell, instructions))
+	return newRoutedMCPHost(token, shell, nil)
+}
+
+func newRoutedMCPHost(token string, shell *powerShell, a *agent) *computerMCPHost {
+	host := &computerMCPHost{shell: shell, build: func(extra string) *mcp.Server {
+		return newRoutedMCPServer(shell, instructions+extra, a)
+	}}
+	host.base = mcpTransport(host.build(""))
 	host.handler = authenticateMCP(token, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host.mu.RLock()
 		upstream := host.upstream
@@ -358,7 +365,7 @@ func (h *computerMCPHost) configure(config computerUseConfig) {
 		executable = "cua-driver"
 	}
 	h.upstream = newStdioForwarder(stdioConfig{Prefix: "cua_", Command: executable, Args: []string{"mcp"}, Dir: h.shell.workdir, lookup: findCuaDriver}, func(extra string) *mcp.Server {
-		return newMCPServer(h.shell, instructions+"\n"+cuaInstructions+extra)
+		return h.build("\n" + cuaInstructions + extra)
 	})
 	h.upstream.config.prepareArguments = prepareCuaArguments
 	h.upstream.config.prepareResult = prepareCuaResult

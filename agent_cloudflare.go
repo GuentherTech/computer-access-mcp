@@ -19,6 +19,10 @@ import (
 func (a *agent) directHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.Path == "/v1/assist" {
+		a.acceptAssist(w, r, "cloudflare")
+		return
+	}
 	if !strings.HasPrefix(r.URL.Path, "/s/") {
 		http.NotFound(w, r)
 		return
@@ -132,6 +136,7 @@ func (a *agent) cloudflareLoop(ctx context.Context) {
 		server.Close()
 		a.mu.Lock()
 		a.publicURL = ""
+		a.clearAssistLocked()
 		a.mu.Unlock()
 		if ctx.Err() != nil {
 			return
