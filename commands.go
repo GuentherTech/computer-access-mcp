@@ -41,7 +41,7 @@ func runAgent(args []string) error {
 	mode := flags.String("mode", "", "Connection mode: cloudflare or relay")
 	cloudflared := flags.String("cloudflared", "", "Optional cloudflared executable path")
 	workdir := flags.String("workdir", home, "Default working folder for PowerShell")
-	pwsh := flags.String("pwsh", "pwsh", "PowerShell 7 executable")
+	pwsh := flags.String("pwsh", "", "PowerShell executable override (default: auto-detect)")
 	computerUse := flags.Bool("computer-use", false, "Enable computer use with Cua Driver")
 	cuaDriver := flags.String("cua-driver", "", "Cua Driver executable path")
 	if err := flags.Parse(args); err != nil {
@@ -181,15 +181,6 @@ func runAgent(args []string) error {
 		}
 		return err
 	}
-}
-
-func findPowerShell(binary string) (string, error) {
-	path, err := exec.LookPath(binary)
-	if err != nil && runtime.GOOS == "windows" && binary == "pwsh" {
-		// A just-installed PowerShell may not be on the installer's inherited PATH.
-		return exec.LookPath(filepath.Join(os.Getenv("ProgramFiles"), "PowerShell", "7", "pwsh.exe"))
-	}
-	return path, err
 }
 
 func findCuaDriver(binary string) (string, error) {

@@ -6,10 +6,11 @@ It gives you a URL and a token. You paste both into any MCP client that supports
 
 ## Get started
 
-1. Install [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) if you don't have it.
-2. Run `computer-access-setup.exe`. It installs for your Windows account only, needs no admin rights, and includes cloudflared. Tick **Start at login** if you want the app running all the time.
-3. Open **Computer access** from the Start menu. It creates your first service.
-4. In your MCP client, add a server with the service's URL and token. Choose Streamable HTTP as the transport and Bearer Token as the authentication.
+1. Run `computer-access-setup.exe`. It installs for your Windows account only, needs no admin rights, and includes cloudflared. Tick **Start at login** if you want the app running all the time.
+2. Open **Computer access** from the Start menu. It creates your first service.
+3. In your MCP client, add a server with the service's URL and token. Choose Streamable HTTP as the transport and Bearer Token as the authentication.
+
+Computer access uses PowerShell 7 when available and falls back to Windows PowerShell 5.1.
 
 Closing the window keeps the app running in the system tray. Use the tray menu to reopen it, turn access off, or quit. Quit before you upgrade or uninstall.
 
@@ -40,7 +41,7 @@ In the app you can add services, rename them, and turn each one on or off. **Sto
 ## Assist another computer
 
 1. Open **Quick Assist** in the desktop app and select **Start Session**. Share the 10-character code. It expires after five minutes and can only be used once.
-2. Copy `computer-access-assist.exe` from the Computer Access installation folder to the other Windows PC. The helper runs directly and requires PowerShell 7.
+2. Copy `computer-access-assist.exe` from the Computer Access installation folder to the other Windows PC. The helper runs directly and uses whichever supported PowerShell version is available there.
 3. On the other PC, open the helper and enter the code. Select **Allow access** to allow PowerShell commands under the signed-in Windows account. If Cua Driver is installed, select **Allow desktop control with Cua Driver** before granting access to enable desktop tools as well.
 4. In the main app, check that the computer appears under **Connected computers**. It starts with its Windows hostname as the label. Use **Rename** to change it. Pair each additional computer with its own code.
 

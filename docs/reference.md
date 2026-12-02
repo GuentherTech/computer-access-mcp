@@ -16,7 +16,7 @@
 | `-open` | `true` | Shows the local Gio desktop window. False starts in the tray without a window. |
 | `-headless` | `false` | Runs without the desktop window or tray. |
 | `-workdir` | Current user's home directory | Default PowerShell working folder. |
-| `-pwsh` | `pwsh` | PowerShell 7 executable name or path. |
+| `-pwsh` | Auto-detect | PowerShell executable name or path. Auto-detect prefers PowerShell 7 and falls back to Windows PowerShell 5.1. |
 | `-computer-use` | Saved setting, `false` for new agents | Enables Cua tools for every service. Explicit `-computer-use=false` disables them. |
 | `-cua-driver` | Saved path, otherwise auto-detect | Cua Driver executable. Searches PATH, then `%LOCALAPPDATA%\Programs\Cua\cua-driver\bin\cua-driver.exe` on Windows. Supplying a path does not enable computer use. |
 

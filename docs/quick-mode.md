@@ -9,7 +9,7 @@ These settings apply to `computer-access-mcp quick`. Quick mode uses temporary C
 | `-port` | `0` | HTTP port on `127.0.0.1`. Zero selects a free port. |
 | `-no-tunnel` | `false` | Runs the local HTTP server without starting cloudflared. |
 | `-workdir` | `.` | Default working directory for commands. Must exist. |
-| `-pwsh` | `pwsh` | PowerShell 7 executable name or path. |
+| `-pwsh` | Auto-detect | PowerShell executable name or path. Auto-detect prefers PowerShell 7 and falls back to Windows PowerShell 5.1. |
 | `-cloudflared` | `cloudflared` | Cloudflared executable name or path. |
 | `-computer-use` | `false` | Adds Cua Driver tools and resources alongside PowerShell. |
 | `-cua-driver` | Auto-detect | Searches PATH, then Cua's standard per-user Windows install folder. Requires `-computer-use`. |
@@ -44,7 +44,7 @@ Example arguments:
 
 The response contains `stdout`, `stderr`, `exit_code`, `timed_out`, `truncated`, and `duration_ms`. It appears in both MCP structured content and a text content block. Failed commands set MCP `isError` to `true`.
 
-Each call starts a fresh PowerShell 7 process with `-NoProfile` and `-NonInteractive`. Variables, directory changes, and shell state do not persist across calls. The default error action is `Stop`. Unhandled PowerShell errors return exit code 1. An explicit `exit` or a nonzero final native program exit code is reflected in `exit_code`.
+Each call starts a fresh PowerShell process with `-NoProfile` and `-NonInteractive`. Variables, directory changes, and shell state do not persist across calls. The default error action is `Stop`. Unhandled PowerShell errors return exit code 1. An explicit `exit` or a nonzero final native program exit code is reflected in `exit_code`.
 
 The server captures up to 128 KiB for each of stdout and stderr, then drains and discards further output. The `truncated` field reports discarded output. Text is returned as UTF-8.
 

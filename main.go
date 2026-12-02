@@ -52,7 +52,7 @@ func runQuick(args []string) error {
 	flags := flag.NewFlagSet("quick", flag.ContinueOnError)
 	port := flags.Int("port", 0, "Loopback port; 0 selects a free port")
 	noTunnel := flags.Bool("no-tunnel", false, "Serve locally without Cloudflare")
-	pwsh := flags.String("pwsh", "pwsh", "PowerShell 7 executable")
+	pwsh := flags.String("pwsh", "", "PowerShell executable override (default: auto-detect)")
 	cloudflared := flags.String("cloudflared", "cloudflared", "cloudflared executable")
 	workdir := flags.String("workdir", ".", "Default working directory for commands")
 	computerUse := flags.Bool("computer-use", false, "Enable computer use with Cua Driver")
@@ -63,9 +63,9 @@ func runQuick(args []string) error {
 	if *port < 0 || *port > 65535 {
 		return errors.New("port must be between 0 and 65535")
 	}
-	shell, err := exec.LookPath(*pwsh)
+	shell, err := findPowerShell(*pwsh)
 	if err != nil {
-		return fmt.Errorf("PowerShell 7 not found; install it or set -pwsh: %w", err)
+		return fmt.Errorf("find PowerShell (use -pwsh to set its path): %w", err)
 	}
 	var tunnelBinary string
 	if !*noTunnel {

@@ -18,7 +18,7 @@ You need GNU Make, [Inno Setup 6](https://jrsoftware.org/isinfo.php), and cloudf
 make installer
 ```
 
-This writes `dist/computer-access-setup.exe`. It installs the desktop app, the portable Quick Assist helper, cloudflared, a Start menu shortcut, and the standard Inno Setup uninstaller. Install PowerShell 7 separately.
+This writes `dist/computer-access-setup.exe`. It installs the desktop app, the portable Quick Assist helper, cloudflared, a Start menu shortcut, and the standard Inno Setup uninstaller.
 
 The Makefile finds cloudflared on PATH and looks for Inno Setup in its default install folder. Override either path if yours differ:
 
@@ -38,7 +38,7 @@ The application version lives in `assets/app.rc`. After changing it or the icon 
 make test
 ```
 
-This runs `go test ./...` and `go vet ./...`. The PowerShell tests need `pwsh`. The tests cover PowerShell through both the Cloudflare and relay paths, independent services, credential rotation, restart persistence, request cancellation, and authentication.
+This runs `go test ./...` and `go vet ./...`. The PowerShell tests use PowerShell 7 or Windows PowerShell 5.1. The tests cover PowerShell through both the Cloudflare and relay paths, independent services, credential rotation, restart persistence, request cancellation, and authentication.
 
 Forwarding tests launch a test subprocess over stdio and exercise discovery, schemas, images, resources, errors, cancellation, shared execution, and crash recovery. The default suite does not require Cua or interact with the desktop. It also checks bounded observations, tool filtering, queue and call deadlines, and image-only screenshot results.
 

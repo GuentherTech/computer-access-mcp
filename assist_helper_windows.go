@@ -72,8 +72,8 @@ func main() {
 				value := link.NormalizeAssistCode(code.Text())
 				if value == "" {
 					status = "Enter the 10-character session code."
-				} else if _, err := findPowerShell("pwsh"); err != nil {
-					status = "Install PowerShell 7 before starting a session."
+				} else if _, err := findPowerShell(""); err != nil {
+					status = "PowerShell is unavailable on this PC."
 				} else {
 					var driver string
 					if desktop.Value {
@@ -92,7 +92,7 @@ func main() {
 							name, _ := os.Hostname()
 							var host *computerMCPHost
 							err := runAssistHelper(ctx, pairingRelayURL(), value, name, func(secret string) http.Handler {
-								host = newComputerMCPHost(secret, &powerShell{lookup: func() (string, error) { return findPowerShell("pwsh") }, workdir: home, slots: make(chan struct{}, 4)})
+								host = newComputerMCPHost(secret, &powerShell{lookup: func() (string, error) { return findPowerShell("") }, workdir: home, slots: make(chan struct{}, 4)})
 								host.configure(computerUseConfig{Enabled: driver != "", Executable: driver})
 								return host
 							}, func() { updates <- update{online: true}; window.Invalidate() })

@@ -19,7 +19,8 @@ such as Get-Content, Set-Content, Get-ChildItem, and Select-String for file acce
 For visible desktop tasks, use screenshot-first Cua and visually verify results.
 Stop and report locked-desktop or unreliable input-delivery failures. Do not
 silently substitute PowerShell or an API for a failed visible-desktop task.
-Every call starts a fresh PowerShell 7 process. Variables and the current directory
+Every call starts a fresh PowerShell process. By default it uses PowerShell 7
+when available and Windows PowerShell 5.1 otherwise. Variables and the current directory
 do not persist. Set working_directory explicitly or use absolute paths. The default
 directory is the server's configured working folder. Commands run as the user who
 started the server and have that account's permissions. There is no sandbox or
@@ -46,7 +47,7 @@ func newRoutedMCPServer(shell *powerShell, serverInstructions string, a *agent) 
 	server := mcp.NewServer(&mcp.Implementation{Name: "computer-access-mcp", Version: "0.1.0"}, &mcp.ServerOptions{Instructions: serverInstructions})
 	tool := &mcp.Tool{
 		Name:        "powershell",
-		Description: "Run a noninteractive PowerShell 7 script on a computer for file reads, writes, searches, and process management. Each call starts a new process. Returns stdout, stderr, exit code, timeout, and truncation status.",
+		Description: "Run a noninteractive PowerShell script on a computer for file reads, writes, searches, and process management. Each call starts a new process. By default, uses PowerShell 7 when available or Windows PowerShell 5.1 otherwise. Returns stdout, stderr, exit code, timeout, and truncation status.",
 	}
 	if a == nil {
 		mcp.AddTool(server, tool, shell.call)

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -22,9 +23,9 @@ var testToken = rand.Text() + rand.Text()
 
 func testShell(t *testing.T) *powerShell {
 	t.Helper()
-	pwsh, err := exec.LookPath("pwsh")
+	pwsh, err := findPowerShell("")
 	if err != nil {
-		t.Skip("PowerShell 7 is required")
+		t.Skipf("PowerShell unavailable: %v", err)
 	}
 	return &powerShell{executable: pwsh, workdir: t.TempDir(), slots: make(chan struct{}, 4)}
 }
@@ -208,6 +209,28 @@ func TestHTTPDisconnectStopsCommand(t *testing.T) {
 	}
 }
 
+func TestWindowsPowerShellFallback(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows PowerShell is only available on Windows")
+	}
+	t.Setenv("NoDefaultCurrentDirectoryInExePath", "1")
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("ProgramFiles", t.TempDir())
+
+	shell, err := findPowerShell("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &powerShell{executable: shell, workdir: t.TempDir(), slots: make(chan struct{}, 1)}
+	out, err := p.execute(context.Background(), commandInput{Script: "$PSVersionTable.PSVersion.ToString()"})
+	if err != nil || out.ExitCode != 0 || !strings.HasPrefix(out.Stdout, "5.1.") {
+		t.Fatalf("expected Windows PowerShell 5.1, got %+v, %v", out, err)
+	}
+	if _, err := findPowerShell("pwsh"); err == nil {
+		t.Fatal("explicit pwsh override resolved when pwsh was unavailable")
+	}
+}
+
 func TestPowerShell(t *testing.T) {
 	p := testShell(t)
 	file := filepath.Join(p.workdir, "hello.txt")
@@ -218,11 +241,11 @@ func TestPowerShell(t *testing.T) {
 		name, script, stdout, stderr string
 		exit                         int
 	}{
-		{"file read and Unicode", "Get-Content -Raw -LiteralPath './hello.txt'", "Hello Joseph, café 日本語", "", 0},
+		{"file read and Unicode", "Get-Content -Raw -Encoding UTF8 -LiteralPath './hello.txt'", "Hello Joseph, café 日本語", "", 0},
 		{"working directory", "(Get-Location).Path", p.workdir, "", 0},
 		{"PowerShell error", "Get-Content -LiteralPath './does-not-exist'", "", "does-not-exist", 1},
 		{"explicit exit", "exit 7", "", "", 7},
-		{"native exit", "& pwsh -NoProfile -Command 'exit 9'", "", "", 9},
+		{"native exit", "& (Get-Process -Id $PID).Path -NoProfile -Command 'exit 9'", "", "", 9},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := p.execute(context.Background(), commandInput{Script: tc.script})
@@ -244,7 +267,7 @@ func TestPowerShell(t *testing.T) {
 		}
 	})
 	t.Run("timeout kills descendants", func(t *testing.T) {
-		out, err := p.execute(context.Background(), commandInput{Script: `$child = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru; [Console]::WriteLine($child.Id); Start-Sleep 60`, TimeoutSeconds: 2})
+		out, err := p.execute(context.Background(), commandInput{Script: `$child = Start-Process (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru; [Console]::WriteLine($child.Id); Start-Sleep 60`, TimeoutSeconds: 2})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -263,7 +286,7 @@ func TestPowerShell(t *testing.T) {
 	t.Run("background process keeps output", func(t *testing.T) {
 		// The child inherits the output pipes and outlives the script. Run it
 		// outside the test folder so cleanup does not race the child.
-		out, err := p.execute(context.Background(), commandInput{Script: `Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 4' -NoNewWindow -WorkingDirectory ([IO.Path]::GetTempPath()); 'started'`})
+		out, err := p.execute(context.Background(), commandInput{Script: `Start-Process (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 4' -NoNewWindow -WorkingDirectory ([IO.Path]::GetTempPath()); 'started'`})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -284,7 +307,7 @@ func TestPowerShell(t *testing.T) {
 	})
 	t.Run("executable resolved per call", func(t *testing.T) {
 		missing := &powerShell{lookup: func() (string, error) { return "", exec.ErrNotFound }, workdir: p.workdir, slots: make(chan struct{}, 1)}
-		if _, err := missing.execute(context.Background(), commandInput{Script: "'hi'"}); err == nil || !strings.Contains(err.Error(), "not installed") {
+		if _, err := missing.execute(context.Background(), commandInput{Script: "'hi'"}); err == nil || !strings.Contains(err.Error(), "find PowerShell") {
 			t.Fatalf("missing PowerShell error: %v", err)
 		}
 		found := &powerShell{lookup: func() (string, error) { return p.executable, nil }, workdir: p.workdir, slots: make(chan struct{}, 1)}

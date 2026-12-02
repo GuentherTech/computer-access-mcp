@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,37 @@ type powerShell struct {
 	lookup  func() (string, error)
 	workdir string
 	slots   chan struct{}
+}
+
+func findPowerShell(override string) (string, error) {
+	binary := override
+	if binary == "" {
+		binary = "pwsh"
+	}
+	path, err := exec.LookPath(binary)
+	if err == nil || runtime.GOOS != "windows" {
+		return path, err
+	}
+	if binary == "pwsh" || binary == "pwsh.exe" {
+		// An app launched by Explorer can inherit PATH from before PowerShell was installed.
+		if programFiles := os.Getenv("ProgramFiles"); programFiles != "" {
+			if path, err := exec.LookPath(filepath.Join(programFiles, "PowerShell", "7", "pwsh.exe")); err == nil {
+				return path, nil
+			}
+		}
+	}
+	if override != "" {
+		return path, err
+	}
+	if path, err := exec.LookPath("powershell.exe"); err == nil {
+		return path, nil
+	}
+	if systemRoot := os.Getenv("SystemRoot"); systemRoot != "" {
+		if path, err := exec.LookPath(filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")); err == nil {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("could not find PowerShell 7 or Windows PowerShell 5.1: %w", exec.ErrNotFound)
 }
 
 // A full pipe is still drained after the limit, so verbose commands cannot
@@ -90,7 +122,7 @@ func (p *powerShell) execute(ctx context.Context, in commandInput) (commandOutpu
 	if p.lookup != nil {
 		var err error
 		if executable, err = p.lookup(); err != nil {
-			return commandOutput{}, errors.New("PowerShell 7 is not installed on this PC")
+			return commandOutput{}, fmt.Errorf("find PowerShell: %w", err)
 		}
 	}
 	select {

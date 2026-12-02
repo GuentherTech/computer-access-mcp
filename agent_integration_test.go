@@ -47,7 +47,7 @@ func newFixture(t *testing.T) *relayFixture {
 		t.Fatal(err)
 	}
 	f.agent.builtinToken = link.NewSecret()
-	f.agent.builtinHandler = newHandler(f.agent.builtinToken, &powerShell{executable: "pwsh", workdir: t.TempDir(), slots: make(chan struct{}, 4)})
+	f.agent.builtinHandler = newHandler(f.agent.builtinToken, &powerShell{lookup: func() (string, error) { return findPowerShell("") }, workdir: t.TempDir(), slots: make(chan struct{}, 4)})
 	if err := f.agent.mutate(func(c *agentConfig) error { c.Mode = "relay"; c.RelayURL = f.http.URL; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestURLsSurviveAgentAndRelayRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.agent.builtinToken = link.NewSecret()
-	f.agent.builtinHandler = newHandler(f.agent.builtinToken, &powerShell{executable: "pwsh", workdir: t.TempDir(), slots: make(chan struct{}, 4)})
+	f.agent.builtinHandler = newHandler(f.agent.builtinToken, &powerShell{lookup: func() (string, error) { return findPowerShell("") }, workdir: t.TempDir(), slots: make(chan struct{}, 4)})
 	f.startAgent()
 	waitFor(t, func() bool { return f.agent.view().Connected }, "agent reconnect")
 	if !reflect.DeepEqual(before, f.agent.snapshot()) {
@@ -502,7 +502,7 @@ func TestDevicesRemainIndependent(t *testing.T) {
 	}
 	defer other.close()
 	other.builtinToken = link.NewSecret()
-	other.builtinHandler = newHandler(other.builtinToken, &powerShell{executable: "pwsh", workdir: t.TempDir(), slots: make(chan struct{}, 4)})
+	other.builtinHandler = newHandler(other.builtinToken, &powerShell{lookup: func() (string, error) { return findPowerShell("") }, workdir: t.TempDir(), slots: make(chan struct{}, 4)})
 	if err := other.mutate(func(c *agentConfig) error { c.Mode = "relay"; c.RelayURL = f.http.URL; return nil }); err != nil {
 		t.Fatal(err)
 	}
