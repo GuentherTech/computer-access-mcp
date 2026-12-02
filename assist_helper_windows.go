@@ -113,7 +113,7 @@ func main() {
 				return layout.UniformInset(20).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					children := []layout.Widget{u.label("Computer Access Assist", 19, true, guiInk)}
 					if cancel == nil {
-						children = append(children, u.label("Allow assistants connected to the host app to run PowerShell commands as your Windows user.", 13, false, guiMuted),
+						children = append(children,
 							u.field("Session code", &code, "Enter the 10-character code"),
 							func(gtx layout.Context) layout.Dimensions {
 								return material.CheckBox(u.theme, &desktop, "Allow desktop control with Cua Driver").Layout(gtx)
