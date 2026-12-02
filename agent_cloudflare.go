@@ -19,7 +19,11 @@ import (
 func (a *agent) directHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.URL.Path == "/v1/assist" {
+	if r.URL.Path == link.AssistCheckPath {
+		a.checkAssistTunnel(w, r)
+		return
+	}
+	if r.URL.Path == link.AssistPath {
 		a.acceptAssist(w, r, "cloudflare")
 		return
 	}

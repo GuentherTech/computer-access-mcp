@@ -145,7 +145,7 @@ func (a *agent) connectOnce(ctx context.Context, c agentConfig) error {
 	}
 	defer session.Close()
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/assist/"+c.DeviceID {
+		if r.URL.Path == link.AssistPath+"/"+c.DeviceID {
 			a.acceptAssist(w, r, "relay")
 			return
 		}

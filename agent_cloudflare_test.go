@@ -7,13 +7,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/GuentherTech/computer-access-mcp/internal/link"
 	"github.com/GuentherTech/computer-access-mcp/internal/persist"
-	"reflect"
+	"github.com/GuentherTech/computer-access-mcp/internal/relay"
 )
 
 func directAgent(t *testing.T) *agent {
@@ -209,6 +210,41 @@ func TestLiveDirectCloudflare(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	verifyMCP(t, url)
+
+	registry, err := relay.Open(filepath.Join(t.TempDir(), "relay.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	pairing := httptest.NewServer(registry)
+	defer pairing.Close()
+	t.Setenv("COMPUTER_ACCESS_PAIRING_RELAY", pairing.URL)
+	a.mu.Lock()
+	a.publicURL, a.connected = tunnel.url, true
+	a.mu.Unlock()
+	if err := a.startAssist(ctx); err != nil {
+		t.Fatal(err)
+	}
+	helperCtx, endHelper := context.WithCancel(ctx)
+	defer endHelper()
+	code := a.pendingAssist().code
+	shell := testShell(t)
+	done := make(chan error, 1)
+	go func() {
+		done <- runAssistHelper(helperCtx, pairing.URL, code, "CLOUDFLARE-HELPER", func(secret string) http.Handler {
+			return newHandler(secret, shell)
+		}, func() {})
+	}()
+	waitFor(t, func() bool { return len(a.listDevices()) == 2 }, "assisted device through Cloudflare")
+	endHelper()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 }
 
 func TestRetiredProxyMigration(t *testing.T) {

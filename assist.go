@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -19,9 +18,7 @@ import (
 )
 
 const (
-	assistPath         = "/v1/assist"
-	assistCodeLifetime = 5 * time.Minute
-	maxAssistDevices   = 16
+	maxAssistDevices = 16
 )
 
 type assistState struct {
@@ -49,21 +46,44 @@ type assistDevice struct {
 	cancel context.CancelFunc
 }
 
-func (a *agent) startAssist() error {
+func (a *agent) startAssist(ctx context.Context) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if !a.config.Enabled || !a.connected || len(a.runtimes) == 0 {
+		a.mu.Unlock()
 		return errors.New("start Computer Access and enable an MCP service before pairing")
 	}
 	if len(a.assist.devices) >= maxAssistDevices {
+		a.mu.Unlock()
 		return errors.New("end a session before connecting another computer")
 	}
-	endpoint := a.publicURL + assistPath
+	target := link.AssistTarget{Ticket: link.NewID(), CloudflareURL: a.publicURL}
+	base, authorization := pairingRelayURL(), ""
 	if a.config.Mode == "relay" {
-		endpoint = a.config.RelayURL + assistPath + "/" + a.config.DeviceID
+		base, authorization = a.config.RelayURL, a.config.DeviceSecret
+		target.DeviceID, target.CloudflareURL = a.config.DeviceID, ""
 	}
-	secret := link.NewID()
-	a.assist.invite = assistInvite{code: endpoint + "#" + secret, hash: link.Hash(secret), expires: time.Now().Add(assistCodeLifetime)}
+	hash := link.Hash(target.Ticket)
+	a.assist.invite = assistInvite{hash: hash}
+	a.mu.Unlock()
+	var response link.AssistCode
+	started := time.Now()
+	err := requestAssistCode(ctx, base, "", authorization, target, &response)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.assist.invite.hash != hash {
+		return errors.New("the pairing request was cancelled")
+	}
+	if err != nil {
+		a.assist.invite = assistInvite{}
+		return err
+	}
+	code := link.NormalizeAssistCode(response.Code)
+	if code == "" {
+		a.assist.invite = assistInvite{}
+		return errors.New("the pairing relay returned an invalid session code")
+	}
+	// Keep the local deadline independent of the relay's clock.
+	a.assist.invite = assistInvite{code: code[:5] + "-" + code[5:], hash: hash, expires: started.Add(link.AssistCodeLifetime)}
 	return nil
 }
 
@@ -74,6 +94,23 @@ func (a *agent) pendingAssist() assistInvite {
 		return a.assist.invite
 	}
 	return assistInvite{}
+}
+
+func (a *agent) checkAssistTunnel(w http.ResponseWriter, r *http.Request) {
+	ticket := link.Bearer(r)
+	if r.Method != http.MethodGet || r.ContentLength != 0 || r.Header.Get("Origin") != "" || !link.ValidID(ticket) {
+		http.NotFound(w, r)
+		return
+	}
+	a.mu.RLock()
+	invite := a.assist.invite
+	ok := a.config.Enabled && a.config.Mode == "cloudflare" && a.connected && invite.code == "" && link.Match(ticket, invite.hash)
+	a.mu.RUnlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *agent) cancelAssistInvite() {
@@ -231,29 +268,14 @@ func (t assistTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return (link.Transport{Session: t.session}).RoundTrip(r)
 }
 
-func parseAssistCode(code string) (*url.URL, string, error) {
-	endpoint, secret, ok := strings.Cut(strings.TrimSpace(code), "#")
-	u, err := url.Parse(endpoint)
-	if !ok || !link.ValidID(secret) || err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
-		(u.Scheme != "https" && !(u.Scheme == "http" && link.IsLoopback(u.Hostname()))) ||
-		(u.Path != assistPath && (!strings.HasPrefix(u.Path, assistPath+"/") || !link.ValidID(strings.TrimPrefix(u.Path, assistPath+"/")))) {
-		return nil, "", errors.New("paste the full code from Quick Assist")
-	}
-	if u.Scheme == "https" {
-		u.Scheme = "wss"
+func runAssistTunnel(ctx context.Context, endpoint, secret, hostname string, handler func(string) http.Handler, online func()) error {
+	if strings.HasPrefix(endpoint, "https://") {
+		endpoint = "wss://" + strings.TrimPrefix(endpoint, "https://")
 	} else {
-		u.Scheme = "ws"
-	}
-	return u, secret, nil
-}
-
-func runAssistHelper(ctx context.Context, code, hostname string, handler func(string) http.Handler, online func()) error {
-	u, secret, err := parseAssistCode(code)
-	if err != nil {
-		return err
+		endpoint = "ws://" + strings.TrimPrefix(endpoint, "http://")
 	}
 	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
-	ws, response, err := websocket.Dial(dial, u.String(), &websocket.DialOptions{
+	ws, response, err := websocket.Dial(dial, endpoint, &websocket.DialOptions{
 		HTTPClient: relayClient(),
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + secret}, "X-Assist-Hostname": {hostname}},
 	})

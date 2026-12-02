@@ -5,23 +5,41 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/GuentherTech/computer-access-mcp/internal/link"
+	"github.com/GuentherTech/computer-access-mcp/internal/relay"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+const assistTestTunnelHost = "assist-fixture.trycloudflare.com"
+
+type assistTestTunnel struct {
+	origin    *url.URL
+	transport http.RoundTripper
+}
+
+func (t assistTestTunnel) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host == assistTestTunnelHost {
+		r = r.Clone(r.Context())
+		r.URL.Scheme, r.URL.Host, r.Host = t.origin.Scheme, t.origin.Host, t.origin.Host
+	}
+	return t.transport.RoundTrip(r)
+}
 
 func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 	for _, mode := range []string{"cloudflare", "relay"} {
 		t.Run(mode, func(t *testing.T) {
 			var a *agent
-			var base string
+			var base, pairingBase string
 			if mode == "relay" {
 				fixture := newFixture(t)
 				a, base = fixture.agent, fixture.http.URL
+				pairingBase = base
 			} else {
 				var err error
 				a, err = openAgent(filepath.Join(t.TempDir(), "agent.dat"))
@@ -31,8 +49,24 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 				t.Cleanup(a.close)
 				direct := httptest.NewServer(http.HandlerFunc(a.directHandler))
 				t.Cleanup(direct.Close)
-				a.publicURL, a.connected = direct.URL, true
-				base = direct.URL
+				origin, err := url.Parse(direct.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				transport := http.DefaultTransport
+				http.DefaultTransport = assistTestTunnel{origin: origin, transport: transport}
+				t.Cleanup(func() { http.DefaultTransport = transport })
+				registry, err := relay.Open(filepath.Join(t.TempDir(), "relay.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(registry.Close)
+				pairing := httptest.NewServer(registry)
+				t.Cleanup(pairing.Close)
+				pairingBase = pairing.URL
+				t.Setenv("COMPUTER_ACCESS_PAIRING_RELAY", pairingBase)
+				base = "https://" + assistTestTunnelHost
+				a.publicURL, a.connected = base, true
 			}
 			a.builtinToken = link.NewSecret()
 			a.builtinHandler = newRoutedMCPHost(a.builtinToken, &powerShell{}, a)
@@ -63,21 +97,25 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 			}
 			join := func(tag string) (string, context.CancelFunc, <-chan error) {
 				t.Helper()
-				if err := a.startAssist(); err != nil {
+				if err := a.startAssist(context.Background()); err != nil {
 					t.Fatal(err)
 				}
 				code := a.pendingAssist().code
+				if len(code) != 11 || link.NormalizeAssistCode(code) == "" {
+					t.Fatal("expected a short session code")
+				}
 				ctx, cancel := context.WithCancel(context.Background())
 				t.Cleanup(cancel)
 				done := make(chan error, 1)
 				go func() {
-					done <- runAssistHelper(ctx, code, "ASSIST-PC", func(secret string) http.Handler {
+					handler := func(secret string) http.Handler {
 						server := newMCPServer(&powerShell{}, instructions)
 						mcp.AddTool(server, &mcp.Tool{Name: "powershell"}, func(_ context.Context, _ *mcp.CallToolRequest, input commandInput) (*mcp.CallToolResult, commandOutput, error) {
 							return nil, commandOutput{Stdout: tag + ":" + input.Script}, nil
 						})
 						return authenticateMCP(secret, mcpTransport(server))
-					}, func() {})
+					}
+					done <- runAssistHelper(ctx, pairingBase, strings.ToLower(code), "ASSIST-PC", handler, func() {})
 				}()
 				return code, cancel, done
 			}
@@ -86,8 +124,9 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 			}
 			firstCode, _, firstDone := join("first")
 			waitFor(t, func() bool { return len(a.listDevices()) == 2 }, "first assisted device")
-			if err := runAssistHelper(context.Background(), firstCode, "REPLAY", nil, nil); err == nil || !strings.Contains(err.Error(), "already used") {
-				t.Fatalf("expected consumed code to be rejected: %v", err)
+			replayErr := runAssistHelper(context.Background(), pairingBase, firstCode, "REPLAY", nil, nil)
+			if replayErr == nil || !strings.Contains(replayErr.Error(), "already used") {
+				t.Fatalf("expected consumed code to be rejected: %v", replayErr)
 			}
 			_, cancelSecond, secondDone := join("second")
 			waitFor(t, func() bool { return len(a.listDevices()) == 3 }, "second assisted device")

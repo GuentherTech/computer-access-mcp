@@ -15,6 +15,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"github.com/GuentherTech/computer-access-mcp/internal/link"
 )
 
 func main() {
@@ -68,9 +69,9 @@ func main() {
 			default:
 			}
 			if cancel == nil && u.button("join").Clicked(gtx) {
-				value := code.Text()
-				if _, _, err := parseAssistCode(value); err != nil {
-					status = err.Error()
+				value := link.NormalizeAssistCode(code.Text())
+				if value == "" {
+					status = "Enter the 10-character session code."
 				} else if _, err := findPowerShell("pwsh"); err != nil {
 					status = "Install PowerShell 7 before starting a session."
 				} else {
@@ -90,7 +91,7 @@ func main() {
 							home, _ := os.UserHomeDir()
 							name, _ := os.Hostname()
 							var host *computerMCPHost
-							err := runAssistHelper(ctx, value, name, func(secret string) http.Handler {
+							err := runAssistHelper(ctx, pairingRelayURL(), value, name, func(secret string) http.Handler {
 								host = newComputerMCPHost(secret, &powerShell{lookup: func() (string, error) { return findPowerShell("pwsh") }, workdir: home, slots: make(chan struct{}, 4)})
 								host.configure(computerUseConfig{Enabled: driver != "", Executable: driver})
 								return host
@@ -113,7 +114,7 @@ func main() {
 					children := []layout.Widget{u.label("Computer Access Assist", 19, true, guiInk)}
 					if cancel == nil {
 						children = append(children, u.label("Allow assistants connected to the host app to run PowerShell commands as your Windows user.", 13, false, guiMuted),
-							u.field("Session code", &code, "Paste the full code"),
+							u.field("Session code", &code, "Enter the 10-character code"),
 							func(gtx layout.Context) layout.Dimensions {
 								return material.CheckBox(u.theme, &desktop, "Allow desktop control with Cua Driver").Layout(gtx)
 							}, u.btn("join", "Allow access", true))

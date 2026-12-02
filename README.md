@@ -39,16 +39,16 @@ In the app you can add services, rename them, and turn each one on or off. **Sto
 
 ## Assist another computer
 
-1. Open **Quick Assist** in the desktop app and select **Start Session**. Copy the full session code. It expires after five minutes and can only be used once.
+1. Open **Quick Assist** in the desktop app and select **Start Session**. Share the 10-character code. It expires after five minutes and can only be used once.
 2. Copy `computer-access-assist.exe` from the Computer Access installation folder to the other Windows PC. The helper runs directly and requires PowerShell 7.
-3. On the other PC, open the helper and paste the code. Select **Allow access** to allow PowerShell commands under the signed-in Windows account. If Cua Driver is installed, select **Allow desktop control with Cua Driver** before granting access to enable desktop tools as well.
+3. On the other PC, open the helper and enter the code. Select **Allow access** to allow PowerShell commands under the signed-in Windows account. If Cua Driver is installed, select **Allow desktop control with Cua Driver** before granting access to enable desktop tools as well.
 4. In the main app, check that the computer appears under **Connected computers**. It starts with its Windows hostname as the label. Use **Rename** to change it. Pair each additional computer with its own code.
 
 Keep the same URL and bearer token in your MCP client. Every enabled service in the main app can reach the assisted computers. Call `list_devices` to find their labels and IDs. For example, pass `{"device":"Front desk","script":"hostname"}` to `powershell`. For remote desktop tools, call `device_list_tools` with the device label or ID, then use `device_call_tool` with that same device. Read `computer_read_guide` on that device before calling its Cua tools.
 
 To hide the main PC, clear **Expose this computer** in **Settings** and select **Save**. Assisted computers stay available, and PowerShell calls need an explicit `device`. Either side can select **End Session**. Closing the helper also ends the session.
 
-Quick Assist works with Cloudflare tunnels and hosted relays. Update a hosted relay to a build that supports Quick Assist before pairing. The relay keeps your existing MCP URLs when you retain its registry and public hostname.
+Short codes use the Computer Access hosted relay for lookup. In Cloudflare mode, MCP traffic still uses your Cloudflare tunnel. If you use a self-hosted relay, update it to a build that supports short codes and set `COMPUTER_ACCESS_PAIRING_RELAY` to its base URL on the helper PC before opening the helper. The relay keeps your existing MCP URLs when you retain its registry and public hostname.
 
 ## Enable computer use
 

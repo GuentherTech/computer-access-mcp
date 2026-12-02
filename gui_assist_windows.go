@@ -2,12 +2,27 @@
 
 package main
 
-import "gioui.org/layout"
+import (
+	"context"
+
+	"gioui.org/layout"
+)
 
 func (u *desktopUI) updateAssist(gtx layout.Context) {
-	if u.button("assist-start").Clicked(gtx) {
+	if u.assistResult != nil {
+		select {
+		case err := <-u.assistResult:
+			u.assistResult = nil
+			u.report(err)
+		default:
+		}
+	}
+	if u.assistResult == nil && u.button("assist-start").Clicked(gtx) {
 		u.message = ""
-		u.report(u.agent.startAssist())
+		u.errorText = ""
+		result := make(chan error, 1)
+		u.assistResult = result
+		go func() { result <- u.agent.startAssist(context.Background()) }()
 	}
 	if u.button("assist-cancel").Clicked(gtx) {
 		u.agent.cancelAssistInvite()
@@ -41,11 +56,13 @@ func (u *desktopUI) assistLayout(gtx layout.Context) layout.Dimensions {
 		children := []layout.Widget{u.label("Quick Assist", 18, true, guiInk)}
 		if invite := u.agent.pendingAssist(); invite.code != "" {
 			children = append(children,
-				u.label("Paste this code into Computer Access Assist on the other PC. It expires at "+invite.expires.Format("3:04 PM")+".", 13, false, guiMuted),
-				u.label(invite.code, 12, false, guiInk),
+				u.label("Enter this code in Computer Access Assist on the other PC. It expires at "+invite.expires.Format("3:04 PM")+".", 13, false, guiMuted),
+				u.label(invite.code, 24, true, guiInk),
 				func(gtx layout.Context) layout.Dimensions {
 					return row(gtx, u.btn("assist-copy", "Copy code", true), u.btn("assist-cancel", "Cancel code", false))
 				})
+		} else if u.assistResult != nil {
+			children = append(children, u.label("Getting a session code…", 13, false, guiMuted))
 		} else {
 			children = append(children, u.btn("assist-start", "Start Session", true))
 		}

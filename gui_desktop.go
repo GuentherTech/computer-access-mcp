@@ -68,6 +68,7 @@ type desktopUI struct {
 	cuaDriver      widget.Editor
 	computerUse    widget.Bool
 	exposeLocal    widget.Bool
+	assistResult   chan error
 	relayMode      widget.Bool
 	settingsLoaded bool
 	quitting       bool
