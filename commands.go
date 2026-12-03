@@ -8,10 +8,8 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 
@@ -42,8 +40,8 @@ func runAgent(args []string) error {
 	cloudflared := flags.String("cloudflared", "", "Optional cloudflared executable path")
 	workdir := flags.String("workdir", home, "Default working folder for PowerShell")
 	pwsh := flags.String("pwsh", "", "PowerShell executable override (default: auto-detect)")
-	computerUse := flags.Bool("computer-use", false, "Enable computer use with Cua Driver")
-	cuaDriver := flags.String("cua-driver", "", "Cua Driver executable path")
+	computerUse := flags.Bool("computer-use", false, "Enable Windows desktop control")
+
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -123,14 +121,9 @@ func runAgent(args []string) error {
 	}
 	computerFlags := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { computerFlags[f.Name] = true })
-	if computerFlags["computer-use"] || computerFlags["cua-driver"] {
+	if computerFlags["computer-use"] {
 		if err := a.mutate(func(c *agentConfig) error {
-			if computerFlags["computer-use"] {
-				c.ComputerUse.Enabled = *computerUse
-			}
-			if computerFlags["cua-driver"] {
-				c.ComputerUse.Executable = *cuaDriver
-			}
+			c.ComputerUse.Enabled = *computerUse
 			return nil
 		}); err != nil {
 			return err
@@ -193,22 +186,6 @@ func runAgent(args []string) error {
 		}
 		return err
 	}
-}
-
-func findCuaDriver(binary string) (string, error) {
-	path, err := exec.LookPath(binary)
-	if err == nil || runtime.GOOS != "windows" || (binary != "cua-driver" && binary != "cua-driver.exe") {
-		return path, err
-	}
-	// An app launched by Explorer or the installer can inherit PATH from before
-	// Cua was installed. Resolve its standard per-user installation directly.
-	if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
-		installed := filepath.Join(localAppData, "Programs", "Cua", "cua-driver", "bin", "cua-driver.exe")
-		if path, lookupErr := exec.LookPath(installed); lookupErr == nil {
-			return path, nil
-		}
-	}
-	return "", err
 }
 
 func runRelay(args []string) error {

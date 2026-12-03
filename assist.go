@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	maxAssistDevices = 16
+	maxAssistDevices      = 16
+	assistDesktopProtocol = "computer-access-desktop"
 )
 
 type assistState struct {
@@ -40,10 +41,11 @@ type deviceInfo struct {
 }
 
 type assistDevice struct {
-	info   deviceInfo
-	client *mcp.ClientSession
-	ctx    context.Context
-	cancel context.CancelFunc
+	info           deviceInfo
+	client         *mcp.ClientSession
+	ctx            context.Context
+	cancel         context.CancelFunc
+	desktopEnabled bool
 }
 
 func (a *agent) startAssist(ctx context.Context) error {
@@ -120,10 +122,15 @@ func (a *agent) cancelAssistInvite() {
 }
 
 func (a *agent) clearAssistLocked() {
+	a.disconnectAssistDevicesLocked()
+	a.assist.invite = assistInvite{}
+}
+
+func (a *agent) disconnectAssistDevicesLocked() {
 	for _, device := range a.assist.devices {
 		device.cancel()
 	}
-	a.assist = assistState{}
+	a.assist.devices = nil
 }
 
 func (a *agent) endAssist(id string) {
@@ -214,7 +221,10 @@ func (a *agent) acceptAssist(w http.ResponseWriter, r *http.Request, mode string
 	for suffix := 2; !validDeviceLabel(label) || a.labelTakenLocked(label, ""); suffix++ {
 		label = fmt.Sprintf("%s (%d)", hostname, suffix)
 	}
-	device := &assistDevice{info: deviceInfo{ID: id, Label: label, Hostname: hostname}, ctx: ctx, cancel: cancel}
+	device := &assistDevice{
+		info: deviceInfo{ID: id, Label: label, Hostname: hostname}, ctx: ctx, cancel: cancel,
+		desktopEnabled: a.config.ComputerUse.Enabled,
+	}
 	if a.assist.devices == nil {
 		a.assist.devices = make(map[string]*assistDevice)
 	}
@@ -223,7 +233,11 @@ func (a *agent) acceptAssist(w http.ResponseWriter, r *http.Request, mode string
 	a.mu.Unlock()
 	defer a.endAssist(id)
 
-	ws, err := websocket.Accept(w, r, nil)
+	options := &websocket.AcceptOptions{}
+	if device.desktopEnabled {
+		options.Subprotocols = []string{assistDesktopProtocol}
+	}
+	ws, err := websocket.Accept(w, r, options)
 	if err != nil {
 		return
 	}
@@ -268,7 +282,7 @@ func (t assistTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return (link.Transport{Session: t.session}).RoundTrip(r)
 }
 
-func runAssistTunnel(ctx context.Context, endpoint, secret, hostname string, handler func(string) http.Handler, online func()) error {
+func runAssistTunnel(ctx context.Context, endpoint, secret, hostname string, handler func(string, bool) http.Handler, online func(bool)) error {
 	if strings.HasPrefix(endpoint, "https://") {
 		endpoint = "wss://" + strings.TrimPrefix(endpoint, "https://")
 	} else {
@@ -276,8 +290,9 @@ func runAssistTunnel(ctx context.Context, endpoint, secret, hostname string, han
 	}
 	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
 	ws, response, err := websocket.Dial(dial, endpoint, &websocket.DialOptions{
-		HTTPClient: relayClient(),
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + secret}, "X-Assist-Hostname": {hostname}},
+		HTTPClient:   relayClient(),
+		HTTPHeader:   http.Header{"Authorization": {"Bearer " + secret}, "X-Assist-Hostname": {hostname}},
+		Subprotocols: []string{assistDesktopProtocol},
 	})
 	cancel()
 	if err != nil {
@@ -298,13 +313,14 @@ func runAssistTunnel(ctx context.Context, endpoint, secret, hostname string, han
 		return err
 	}
 	defer session.Close()
-	server := &http.Server{Handler: handler(secret), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 32 << 10,
+	desktopEnabled := ws.Subprotocol() == assistDesktopProtocol
+	server := &http.Server{Handler: handler(secret, desktopEnabled), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 32 << 10,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	server.SetKeepAlivesEnabled(false)
 	stop := context.AfterFunc(ctx, func() { _ = server.Close(); _ = session.Close() })
 	defer stop()
 	defer server.Close()
-	online()
+	online(desktopEnabled)
 	_ = server.Serve(muxListener{session})
 	if ctx.Err() != nil {
 		return nil

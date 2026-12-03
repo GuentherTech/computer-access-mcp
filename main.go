@@ -55,8 +55,8 @@ func runQuick(args []string) error {
 	pwsh := flags.String("pwsh", "", "PowerShell executable override (default: auto-detect)")
 	cloudflared := flags.String("cloudflared", "cloudflared", "cloudflared executable")
 	workdir := flags.String("workdir", ".", "Default working directory for commands")
-	computerUse := flags.Bool("computer-use", false, "Enable computer use with Cua Driver")
-	cuaDriver := flags.String("cua-driver", "", "Cua Driver executable path")
+	computerUse := flags.Bool("computer-use", false, "Enable Windows desktop control")
+
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -101,7 +101,7 @@ func runQuick(args []string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	host := newComputerMCPHost(token, &powerShell{executable: shell, workdir: dir, slots: make(chan struct{}, 4)})
-	host.configure(computerUseConfig{Enabled: *computerUse, Executable: *cuaDriver})
+	host.configure(computerUseConfig{Enabled: *computerUse})
 	defer host.close()
 	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {

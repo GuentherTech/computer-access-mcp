@@ -14,9 +14,9 @@ const instructions = `You are connected to the user's local PC through computer-
 Use the powershell tool for command-line operations on this PC, including reading, writing,
 searching, listing, and editing files, running programs, inspecting processes,
 system administration, and network requests originating on this PC. Use the
-cua_ tools for graphical interaction when available. Use PowerShell cmdlets
+desktop_ tools for graphical interaction when available. Use PowerShell cmdlets
 such as Get-Content, Set-Content, Get-ChildItem, and Select-String for file access.
-For visible desktop tasks, use screenshot-first Cua and visually verify results.
+For visible desktop tasks, start a desktop session and list windows. Use desktop_focus if the target is minimized or in the background. Capture the target, act, and capture again to verify. End the session when finished. Use the default pointer mode unless the task needs touch or the user authorizes shared mouse mode.
 Stop and report locked-desktop or unreliable input-delivery failures. Do not
 silently substitute PowerShell or an API for a failed visible-desktop task.
 Every call starts a fresh PowerShell process. By default it uses PowerShell 7
@@ -42,7 +42,7 @@ func newMCPServer(shell *powerShell, serverInstructions string) *mcp.Server {
 func newRoutedMCPServer(shell *powerShell, serverInstructions string, a *agent) *mcp.Server {
 	if a != nil {
 		serverInstructions += "\nCall list_devices to discover exposed computers. Pass the device label or ID to powershell for a specific computer. " +
-			"If device is omitted, PowerShell targets the main computer when exposed. Use device_list_tools and device_call_tool for desktop tools on assisted computers. Built-in cua_ tools target the main computer."
+			"If device is omitted, PowerShell targets the main computer when exposed. Use device_list_tools and device_call_tool for desktop tools on assisted computers. Built-in desktop_ tools target the main computer."
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "computer-access-mcp", Version: "0.1.0"}, &mcp.ServerOptions{Instructions: serverInstructions})
 	tool := &mcp.Tool{
@@ -87,8 +87,8 @@ func authenticateMCP(token string, next http.Handler) http.Handler {
 		// Older MCP protocol versions detach tool contexts from the HTTP request.
 		// Preserve the request context so disconnects and shutdown stop commands too.
 		r = r.WithContext(context.WithValue(r.Context(), requestContextKey{}, r.Context()))
-		if r.Context().Value(guideScopeKey{}) == nil {
-			r = r.WithContext(context.WithValue(r.Context(), guideScopeKey{}, string(expected[:])))
+		if r.Context().Value(desktopScopeKey{}) == nil {
+			r = r.WithContext(context.WithValue(r.Context(), desktopScopeKey{}, string(expected[:])))
 		}
 		next.ServeHTTP(w, r)
 	})

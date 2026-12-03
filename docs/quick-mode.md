@@ -11,8 +11,7 @@ These settings apply to `computer-access-mcp quick`. Quick mode uses temporary C
 | `-workdir` | `.` | Default working directory for commands. Must exist. |
 | `-pwsh` | Auto-detect | PowerShell executable name or path. Auto-detect prefers PowerShell 7 and falls back to Windows PowerShell 5.1. |
 | `-cloudflared` | `cloudflared` | Cloudflared executable name or path. |
-| `-computer-use` | `false` | Adds Cua Driver tools and resources alongside PowerShell. |
-| `-cua-driver` | Auto-detect | Searches PATH, then Cua's standard per-user Windows install folder. Requires `-computer-use`. |
+| `-computer-use` | `false` | Adds Windows desktop tools alongside PowerShell. |
 
 `COMPUTER_ACCESS_TOKEN` overrides the generated bearer token. The value must contain at least 32 characters and no whitespace. Generated tokens contain 32 cryptographically random bytes encoded as URL-safe base64. The server prints the token once at startup and does not persist it.
 
@@ -24,7 +23,7 @@ The server uses the [official Go MCP SDK](https://github.com/modelcontextprotoco
 
 ## PowerShell tool
 
-The built-in command tool is `powershell`. Enabling `-computer-use` adds the forwarded `cua_` desktop tools described in the [computer use reference](reference.md#computer-use-with-cua).
+The built-in command tool is `powershell`. Enabling `-computer-use` adds the [Windows desktop tools](reference.md#windows-desktop-control).
 
 | Parameter | Required | Meaning |
 | --- | --- | --- |
@@ -56,7 +55,7 @@ The server removes `COMPUTER_ACCESS_TOKEN` from the command's environment. This 
 
 ## Client instructions and permissions
 
-The MCP initialization response directs clients to use `powershell` for command-line operations on this PC, including file reads, writes, searches, program execution, and system inspection. When enabled, the `cua_` tools provide graphical interaction.
+The MCP initialization response directs clients to use `powershell` for command-line operations on this PC, including file reads, writes, searches, program execution, and system inspection. When enabled, the `desktop_` tools provide graphical interaction.
 
 These are instructions for the client model. They do not prevent a client from invoking its other tools. The server itself provides no separate file tools, filesystem sandbox, command allowlist, or per-command approval dialog. PowerShell runs with the permissions of the account that launched the server.
 

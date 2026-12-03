@@ -107,7 +107,9 @@ func (a *agent) cloudflareLoop(ctx context.Context) {
 			return
 		}
 		connectionCtx, cancel := context.WithCancel(ctx)
-		server := &http.Server{Handler: http.HandlerFunc(a.directHandler), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 32 << 10, BaseContext: func(net.Listener) context.Context { return connectionCtx }}
+		server := &http.Server{Handler: http.HandlerFunc(a.directHandler), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 32 << 10, BaseContext: func(net.Listener) context.Context {
+			return context.WithValue(connectionCtx, desktopConnectionKey{}, connectionCtx)
+		}}
 		serverDone := make(chan error, 1)
 		go func() { serverDone <- server.Serve(listener) }()
 		a.setStatus(false, nil)

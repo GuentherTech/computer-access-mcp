@@ -59,7 +59,7 @@ func requestAssistCode(ctx context.Context, base, suffix, authorization string, 
 	return errors.New("the pairing relay could not start the session. Try again")
 }
 
-func runAssistHelper(ctx context.Context, base, code, hostname string, handler func(string) http.Handler, online func()) error {
+func runAssistHelper(ctx context.Context, base, code, hostname string, handler func(string, bool) http.Handler, online func(bool)) error {
 	code = link.NormalizeAssistCode(code)
 	if code == "" {
 		return errors.New("enter the 10-character session code")

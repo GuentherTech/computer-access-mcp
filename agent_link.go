@@ -150,7 +150,9 @@ func (a *agent) connectOnce(ctx context.Context, c agentConfig) error {
 			return
 		}
 		a.serveService(w, r)
-	}), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 32 << 10, BaseContext: func(net.Listener) context.Context { return connectionCtx }}
+	}), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 32 << 10, BaseContext: func(net.Listener) context.Context {
+		return context.WithValue(connectionCtx, desktopConnectionKey{}, connectionCtx)
+	}}
 	server.SetKeepAlivesEnabled(false)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(muxListener{session}) }()
@@ -202,7 +204,8 @@ func (a *agent) serveService(w http.ResponseWriter, r *http.Request) {
 	stop := context.AfterFunc(runtime.ctx, cancel)
 	defer stop()
 	r = r.WithContext(ctx)
-	r = r.WithContext(context.WithValue(r.Context(), guideScopeKey{}, s.ID))
+	r = r.WithContext(context.WithValue(r.Context(), desktopScopeKey{}, s.ID))
+	r = r.WithContext(context.WithValue(r.Context(), desktopLifetimeKey{}, runtime.ctx))
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
 	r.Header.Del("X-Relay-Service-ID")
 	r.Header.Del("X-Relay-URL-ID")

@@ -242,9 +242,9 @@ func TestLiveDirectCloudflare(t *testing.T) {
 	shell := testShell(t)
 	done := make(chan error, 1)
 	go func() {
-		done <- runAssistHelper(helperCtx, pairing.URL, code, "CLOUDFLARE-HELPER", func(secret string) http.Handler {
+		done <- runAssistHelper(helperCtx, pairing.URL, code, "CLOUDFLARE-HELPER", func(secret string, desktopEnabled bool) http.Handler {
 			return newHandler(secret, shell)
-		}, func() {})
+		}, func(bool) {})
 	}()
 	waitFor(t, func() bool { return len(a.listDevices()) == 2 }, "assisted device through Cloudflare")
 	endHelper()

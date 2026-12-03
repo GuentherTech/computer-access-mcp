@@ -17,8 +17,7 @@
 | `-headless` | `false` | Runs without the desktop window or tray. |
 | `-workdir` | Current user's home directory | Default PowerShell working folder. |
 | `-pwsh` | Auto-detect | PowerShell executable name or path. Auto-detect prefers PowerShell 7 and falls back to Windows PowerShell 5.1. |
-| `-computer-use` | Saved setting, `false` for new agents | Enables Cua tools for every service. Explicit `-computer-use=false` disables them. |
-| `-cua-driver` | Saved path, otherwise auto-detect | Cua Driver executable. Searches PATH, then `%LOCALAPPDATA%\Programs\Cua\cua-driver\bin\cua-driver.exe` on Windows. Supplying a path does not enable computer use. |
+| `-computer-use` | Saved setting, `false` for new agents | Enables Windows desktop tools for every service. Explicit `-computer-use=false` disables them. |
 
 `COMPUTER_ACCESS_ENROLLMENT_KEY` supplies an optional relay enrollment key. The key is saved in the private agent configuration. The settings screen can also set it.
 
@@ -64,33 +63,31 @@ The configured relay origin is fixed after setup because it forms part of every 
 
 ## PowerShell services
 
-All services expose the built-in PowerShell MCP server. The public service root maps to `/mcp`. The server uses the `powershell` tool and [execution behavior](quick-mode.md#powershell-tool). MCP instructions direct clients to use PowerShell for command-line work and Cua tools, when enabled, for graphical interaction.
+All services expose the built-in PowerShell MCP server. The public service root maps to `/mcp`. The server uses the `powershell` tool and [execution behavior](quick-mode.md#powershell-tool). MCP instructions direct clients to use PowerShell for command-line work and the optional `desktop_` tools for graphical interaction.
 
 Service names are editable directly in the service panel with Save changes and Cancel. Adding a service requires only a name. Local HTTP destinations and upstream bearer tokens are no longer supported. Existing saved HTTP proxy services are removed on upgrade without changing PowerShell service identities.
 
-## Computer use with Cua
+## Windows desktop control
 
-Computer use is an optional device-wide setting. It exposes Cua Driver tools through the same authenticated Streamable HTTP endpoint as PowerShell. Cua Driver is a separate installation; the installer does not bundle or update it. Settings accepts an executable path, without arguments. The agent launches it with the `mcp` argument.
+Desktop control is a device-wide setting. It exposes these tools on the same authenticated endpoint as PowerShell. Quick Assist uses the main PC's **Allow desktop control** setting for every new session. Changing the setting ends active Quick Assist sessions so the next pairing uses the new setting. The Windows desktop must be signed in and unlocked.
 
-The forwarding implementation connects to a local stdio MCP subprocess. It discovers tools, resources, and resource templates at startup, including paginated catalogs. The Cua adapter exposes `verify_state`, `set_window_frame`, `clipboard_read`, `clipboard_write`, `start_session`, `get_session`, `list_sessions`, `end_session`, `list_apps`, `list_windows`, `launch_app`, `bring_to_front`, `get_window_state`, `get_desktop_state`, `zoom`, `click`, `double_click`, `right_click`, `drag`, `scroll`, `type_text`, `set_value`, `press_key`, and `hotkey`, with a `cua_` prefix. Tools absent from the installed driver are omitted. Browser setup, recording, and driver administration tools are excluded.
+| Tool | Result |
+| --- | --- |
+| `desktop_start_session` | Starts a session and returns a session ID. The optional `pointer_mode` is `mouse` by default. `touch` sends native taps. `shared_mouse` leaves the pointer at the click location and requires the user's permission. |
+| `desktop_list_windows` | Lists titled windows and marks which ones are foreground or minimized. |
+| `desktop_focus` | Restores a minimized window and verifies that the selected window is foreground. |
+| `desktop_capture` | Returns a JPEG of the foreground window's monitor, its pixel dimensions, and a capture ID. |
+| `desktop_click` | Taps or clicks a pixel in the latest capture, measured from the top-left of that image. |
+| `desktop_keys` | Types Unicode text or sends a shortcut such as `["ctrl", "a"]`. Supply one of `text` or `keys`. |
+| `desktop_end_session` | Closes the session and removes the border and pointer. |
 
-The adapter retains the driver's input fields and validation rules, with shorter descriptions explaining the screenshot, action, and verification sequence. Window observations are screenshot-first and image-only by default. `include_accessibility=true` requests a tree with defaults `max_elements=250` and `max_depth=12`; a query or explicit tree bounds also requests it. Explicit `include_accessibility=false` overrides tree requests and limits the underlying walk to one node at depth one. The adapter removes that field before forwarding. An incomplete tree is not evidence a control is absent. Annotations and upstream errors pass through. Resource URIs and contents retain their original values. Upstream instructions are included with an explanation of the tool prefix.
+There is one active session per desktop. The session expires after 90 seconds without a successful capture or action. Ending the Quick Assist connection, disabling desktop control, or closing the host also closes the corresponding session. A stateless MCP client can disappear between calls. If it does, the session expires at the idle deadline.
 
-`get_desktop_state`, `get_window_state`, `zoom`, and `verify_state` accept an adapter option, `image_format`, with values `jpeg` and `png`. The default is JPEG at quality 80. Encoding never changes dimensions, so action coordinates remain in the driver's screenshot pixel space. Selecting PNG preserves existing PNG bytes. The adapter removes these options before forwarding arguments to Cua.
+Each input action consumes its capture ID. Changing focus with `desktop_focus` invalidates any previous capture. Windows may deny an activation request, in which case the tool reports the failure. A change in target window, window geometry, monitor, or last input invalidates the capture. Mouse clicks require the point to be on the foreground target. The Windows input result confirms event submission. Confirm application changes with another capture before retrying. Elevated apps may block input from a standard process.
 
-`get_desktop_state` also accepts `image_only`, defaulting to true. This returns only MCP image content for compatibility with clients that fail to consume mixed image/text/structured responses. Setting it to false retains the driver's text and structured metadata. Window observations retain their UI trees only when accessibility is requested. Screenshot file exports and tool errors retain their original results. These are payload compatibility measures; they do not establish that a particular client or model can complete a desktop task.
+Mouse mode sends a native mouse click and restores the previous pointer position if the pointer is still at the target. The pointer may briefly move during input. Touch mode uses native touch injection. Some apps ignore touch input, and Windows can promote a tap to a mouse click. Shared mouse mode leaves the pointer at the target.
 
-The upstream connection uses MCP `2025-06-18`. Bundled guides are forwarded through standard resource listing and reads when available. The skills extension, prompts, sampling, elicitation, progress notifications, resource subscriptions, and live catalog updates are not forwarded. Arbitrary MCP server configuration is not exposed in the UI.
-
-One subprocess is shared by all services. Discovery starts lazily after authentication. Initialization has a 15-second deadline. Cua tool calls execute one at a time with a 25-second deadline, including queue time. A queued call waits at most two seconds before returning an MCP tool error indicating it was not sent. A timed-out call returns recovery guidance rather than waiting until the relay's HTTP deadline. PowerShell retains its separate concurrency limit. Named Cua sessions are shared upstream; separate service credentials do not isolate desktop state.
-
-Changing the computer use setting or executable cancels the old subprocess and its calls. Stopping all services or quitting the app also cancels it. Revoking an individual service cancels that service's requests while other services keep their shared driver. Cua may connect to an existing desktop daemon; this app stops its MCP subprocess, not an independently managed Cua daemon.
-
-If the subprocess exits, its tools and resources are rediscovered on the next request. Failed actions are never replayed. The assistant must inspect the current state before retrying an action whose result was lost. Failed initialization returns HTTP 503 and allows another attempt after two seconds. Disable computer use to restore the PowerShell-only endpoint if Cua is unavailable.
-
-Reconnect the MCP client after enabling or disabling computer use, changing the driver, or upgrading it. Screenshot tasks require a client and model that accept MCP image content. The driver runs with the launching account's desktop permissions and requires a signed-in desktop session.
-
-The embedded resource `computer-access://guides/computer-use` adapts Hermes Agent skill v2.1.0 at revision `ad5e44daa2df2b3670638fd42c960b57adc0abc0` to this server's actual Cua vocabulary. The upstream MIT license ships with it. `computer_read_guide` returns the same complete guide for tool-only clients. Both return a `guide_receipt` that every Cua tool requires. The receipt is validated against the current service and upstream connection, then removed before forwarding. Old receipts fail after reconnection. This enforces guide delivery, not model comprehension; stateless endpoints cannot identify individual chats. PowerShell is unaffected.
+Reconnect the MCP client after changing desktop settings to refresh its tool list.
 
 ## Connections and limits
 
@@ -112,4 +109,4 @@ The relay terminates HTTPS and can see proxied requests, credentials presented b
 
 PowerShell runs with the launching account's permissions. Model instructions do not provide a sandbox. Anyone with a PowerShell service URL and password can execute commands with that account's permissions. The installer does not grant administrator rights to the agent.
 
-For visible desktop tasks, the required guide prohibits silently substituting PowerShell or an API after locked-desktop or input-delivery failure. Known explicit driver failure codes are promoted to MCP tool errors with stop/report guidance. An unverified delivery is not converted into success. These rules cannot prevent an external harness from choosing to invoke the independently available PowerShell tool; they are not a shell sandbox.
+The desktop tools report locked desktops and input delivery failures as MCP tool errors. PowerShell access is independent of desktop control.

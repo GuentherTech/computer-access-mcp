@@ -34,7 +34,7 @@ func registerDeviceTools(server *mcp.Server, powershellTool *mcp.Tool, shell *po
 			}{a.listDevices()}, nil
 		})
 	mcp.AddTool(server, powershellTool, func(ctx context.Context, req *mcp.CallToolRequest, input deviceCommand) (*mcp.CallToolResult, any, error) {
-		client, access, err := a.resolveDevice(input.Device, true)
+		client, access, _, err := a.resolveDevice(input.Device, true)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -49,7 +49,7 @@ func registerDeviceTools(server *mcp.Server, powershellTool *mcp.Tool, shell *po
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "device_list_tools", Description: "List the MCP tools, including desktop tools when enabled, on a Quick Assist computer.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input deviceTarget) (*mcp.CallToolResult, *mcp.ListToolsResult, error) {
-			client, access, err := a.resolveDevice(input.Device, false)
+			client, access, desktopEnabled, err := a.resolveDevice(input.Device, false)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -60,6 +60,9 @@ func registerDeviceTools(server *mcp.Server, powershellTool *mcp.Tool, shell *po
 				if err != nil {
 					return nil, nil, err
 				}
+				if !desktopEnabled && tool.Name != "powershell" {
+					continue
+				}
 				tools.Tools = append(tools.Tools, tool)
 			}
 			return nil, tools, nil
@@ -69,11 +72,14 @@ func registerDeviceTools(server *mcp.Server, powershellTool *mcp.Tool, shell *po
 		Name      string         `json:"name" jsonschema:"Tool name from device_list_tools"`
 		Arguments map[string]any `json:"arguments,omitempty" jsonschema:"Arguments matching the remote tool schema"`
 	}
-	mcp.AddTool(server, &mcp.Tool{Name: "device_call_tool", Description: "Call a tool on a Quick Assist computer. For desktop use, call computer_read_guide on that device first and include its guide_receipt in subsequent arguments."},
+	mcp.AddTool(server, &mcp.Tool{Name: "device_call_tool", Description: "Call a tool on a Quick Assist computer. For desktop use, start a session on that device, capture before every action, and visually verify the result."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input deviceToolCall) (*mcp.CallToolResult, any, error) {
-			client, access, err := a.resolveDevice(input.Device, false)
+			client, access, desktopEnabled, err := a.resolveDevice(input.Device, false)
 			if err != nil {
 				return nil, nil, err
+			}
+			if !desktopEnabled && input.Name != "powershell" {
+				return nil, nil, errors.New("Quick Assist desktop control is disabled in Computer Access settings")
 			}
 			ctx, cancel := deviceCallContext(ctx, access)
 			defer cancel()
@@ -82,22 +88,22 @@ func registerDeviceTools(server *mcp.Server, powershellTool *mcp.Tool, shell *po
 		})
 }
 
-func (a *agent) resolveDevice(selector string, allowLocal bool) (*mcp.ClientSession, context.Context, error) {
+func (a *agent) resolveDevice(selector string, allowLocal bool) (*mcp.ClientSession, context.Context, bool, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	selector = strings.TrimSpace(selector)
 	if selector == "" || strings.EqualFold(selector, "local") || strings.EqualFold(selector, a.config.Name) {
 		if allowLocal && a.localAccess != nil {
-			return nil, a.localAccess, nil
+			return nil, a.localAccess, false, nil
 		}
-		return nil, nil, errors.New("choose a Quick Assist computer from list_devices and pass its label or ID as device")
+		return nil, nil, false, errors.New("choose a Quick Assist computer from list_devices and pass its label or ID as device")
 	}
 	for id, device := range a.assist.devices {
 		if (strings.EqualFold(selector, id) || strings.EqualFold(selector, device.info.Label)) && device.client != nil && device.ctx.Err() == nil {
-			return device.client, device.ctx, nil
+			return device.client, device.ctx, device.desktopEnabled, nil
 		}
 	}
-	return nil, nil, fmt.Errorf("device %q is unavailable. Call list_devices to refresh the list", selector)
+	return nil, nil, false, fmt.Errorf("device %q is unavailable. Call list_devices to refresh the list", selector)
 }
 
 func deviceCallContext(ctx, access context.Context) (context.Context, context.CancelFunc) {

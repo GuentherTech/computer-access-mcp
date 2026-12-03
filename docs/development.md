@@ -40,9 +40,15 @@ make test
 
 This runs `go test ./...` and `go vet ./...`. The PowerShell tests use PowerShell 7 or Windows PowerShell 5.1. The tests cover PowerShell through both the Cloudflare and relay paths, independent services, credential rotation, restart persistence, request cancellation, and authentication.
 
-Forwarding tests launch a test subprocess over stdio and exercise discovery, schemas, images, resources, errors, cancellation, shared execution, and crash recovery. The default suite does not require Cua or interact with the desktop. It also checks bounded observations, tool filtering, queue and call deadlines, and image-only screenshot results.
+The default test suite checks desktop tool discovery and input validation without interacting with the desktop.
 
-Set `TEST_CUA_DRIVER=1` to check discovery, app listing, and the lifecycle of a temporary named session against the installed driver. Image adapter tests verify unchanged dimensions, PNG passthrough, retained window trees, image-only desktop output, and adapter arguments removed before forwarding.
+To test screenshot capture, clicks, Unicode typing, and session cleanup over MCP on an unlocked Windows desktop, run the interactive test. It opens and focuses a temporary test window.
+
+```powershell
+$env:TEST_DESKTOP_INPUT = '1'
+go test -run '^TestDesktopInput$' -v
+Remove-Item Env:TEST_DESKTOP_INPUT
+```
 
 Set `TEST_CLOUDFLARE=1` to include the live Cloudflare tests. They start a real Quick Tunnel and need internet access.
 

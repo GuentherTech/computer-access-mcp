@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,11 +33,14 @@ func (t assistTestTunnel) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
-	for _, mode := range []string{"cloudflare", "relay"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		mode           string
+		desktopEnabled bool
+	}{{"cloudflare", false}, {"cloudflare", true}, {"relay", false}, {"relay", true}} {
+		t.Run(fmt.Sprintf("%s/desktop=%t", tc.mode, tc.desktopEnabled), func(t *testing.T) {
 			var a *agent
 			var base, pairingBase string
-			if mode == "relay" {
+			if tc.mode == "relay" {
 				fixture := newFixture(t)
 				a, base = fixture.agent, fixture.http.URL
 				pairingBase = base
@@ -67,6 +71,12 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 				t.Setenv("COMPUTER_ACCESS_PAIRING_RELAY", pairingBase)
 				base = "https://" + assistTestTunnelHost
 				a.publicURL, a.connected = base, true
+			}
+			if err := a.mutate(func(c *agentConfig) error {
+				c.ComputerUse.Enabled = tc.desktopEnabled
+				return nil
+			}); err != nil {
+				t.Fatal(err)
 			}
 			a.builtinToken = link.NewSecret()
 			a.builtinHandler = newRoutedMCPHost(a.builtinToken, &powerShell{}, a)
@@ -108,14 +118,21 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 				t.Cleanup(cancel)
 				done := make(chan error, 1)
 				go func() {
-					handler := func(secret string) http.Handler {
+					handler := func(secret string, desktopEnabled bool) http.Handler {
+						if desktopEnabled != tc.desktopEnabled {
+							t.Errorf("helper desktop setting = %v, want %v", desktopEnabled, tc.desktopEnabled)
+						}
 						server := newMCPServer(&powerShell{}, instructions)
+						if desktopEnabled || tag == "second" {
+							// The second helper exposes desktop tools even when the host declines them.
+							(&desktopControl{}).register(server)
+						}
 						mcp.AddTool(server, &mcp.Tool{Name: "powershell"}, func(_ context.Context, _ *mcp.CallToolRequest, input commandInput) (*mcp.CallToolResult, commandOutput, error) {
 							return nil, commandOutput{Stdout: tag + ":" + input.Script}, nil
 						})
 						return authenticateMCP(secret, mcpTransport(server))
 					}
-					done <- runAssistHelper(ctx, pairingBase, strings.ToLower(code), "ASSIST-PC", handler, func() {})
+					done <- runAssistHelper(ctx, pairingBase, strings.ToLower(code), "ASSIST-PC", handler, func(bool) {})
 				}()
 				return code, cancel, done
 			}
@@ -156,10 +173,38 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 			assertResult(call("powershell", map[string]any{"device": "Front desk", "script": "test"}), "first:test")
 			assertResult(call("powershell", map[string]any{"device": listed[2].ID, "script": "test"}), "second:test")
 			assertResult(call("device_list_tools", map[string]any{"device": "Front desk"}), "powershell")
+			if tc.desktopEnabled {
+				assertResult(call("device_list_tools", map[string]any{"device": "Front desk"}), "desktop_capture")
+				assertResult(call("device_list_tools", map[string]any{"device": listed[2].ID}), "desktop_focus")
+				result := call("device_call_tool", map[string]any{"device": "Front desk", "name": "desktop_end_session", "arguments": map[string]string{"session": "unknown"}})
+				if !result.IsError {
+					t.Fatal("assisted desktop accepted an unknown session")
+				}
+			} else {
+				shellOnly := call("device_list_tools", map[string]any{"device": listed[2].ID})
+				data, _ := json.Marshal(shellOnly)
+				if shellOnly.IsError || strings.Contains(string(data), "desktop_") {
+					t.Fatalf("host exposed desktop tools with desktop control disabled: %s", data)
+				}
+				result := call("device_call_tool", map[string]any{"device": listed[2].ID, "name": "desktop_end_session", "arguments": map[string]string{"session": "unknown"}})
+				data, _ = json.Marshal(result)
+				if !result.IsError || !strings.Contains(string(data), "desktop control is disabled") {
+					t.Fatalf("host forwarded a desktop call with desktop control disabled: %s", data)
+				}
+			}
 			assertResult(call("device_call_tool", map[string]any{"device": "Front desk", "name": "powershell", "arguments": map[string]string{"script": "generic"}}), "first:generic")
 			cancelSecond()
 			waitFor(t, func() bool { return len(a.listDevices()) == 1 }, "helper disconnect")
-			a.endAssist(listed[1].ID)
+			if tc.desktopEnabled {
+				if err := a.mutate(func(c *agentConfig) error {
+					c.ComputerUse.Enabled = false
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				a.endAssist(listed[1].ID)
+			}
 			for _, done := range []<-chan error{firstDone, secondDone} {
 				select {
 				case <-done:

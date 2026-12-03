@@ -79,7 +79,6 @@ func (a *agent) saveDesktopSettings(mode, name, relayURL, key, cloudflared strin
 		c.Mode = mode
 		c.Name = strings.TrimSpace(name)
 		c.Cloudflared = strings.TrimSpace(cloudflared)
-		computer.Executable = strings.TrimSpace(computer.Executable)
 		c.ComputerUse = computer
 		c.HideLocal = hideLocal
 		if mode == "relay" {

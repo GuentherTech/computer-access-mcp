@@ -191,6 +191,8 @@ func (a *agent) mutate(fn func(*agentConfig) error) error {
 	if !c.Enabled || c.Mode != previous.Mode || c.RelayURL != previous.RelayURL || c.Cloudflared != previous.Cloudflared {
 		a.clearAssistLocked()
 		a.connected = false
+	} else if c.ComputerUse.Enabled != previous.ComputerUse.Enabled {
+		a.disconnectAssistDevicesLocked()
 	}
 	a.applyRuntimesLocked()
 	select {

@@ -20,27 +20,26 @@ const (
 	assistOK       = 1
 	assistCancel   = 2
 	assistCode     = 100
-	assistDesktop  = 101
 	assistStatus   = 102
 	assistWMUpdate = 0x8001
 )
 
 var (
-	assistUser32             = windows.NewLazySystemDLL("user32.dll")
-	assistDialogBox          = assistUser32.NewProc("DialogBoxIndirectParamW")
-	assistEndDialog          = assistUser32.NewProc("EndDialog")
-	assistGetDlgItem         = assistUser32.NewProc("GetDlgItem")
-	assistGetDlgItemText     = assistUser32.NewProc("GetDlgItemTextW")
-	assistSetDlgItemText     = assistUser32.NewProc("SetDlgItemTextW")
-	assistIsDlgButtonChecked = assistUser32.NewProc("IsDlgButtonChecked")
-	assistEnableWindow       = assistUser32.NewProc("EnableWindow")
-	assistSetFocus           = assistUser32.NewProc("SetFocus")
-	assistMessageBox         = assistUser32.NewProc("MessageBoxW")
+	assistUser32         = windows.NewLazySystemDLL("user32.dll")
+	assistDialogBox      = assistUser32.NewProc("DialogBoxIndirectParamW")
+	assistEndDialog      = assistUser32.NewProc("EndDialog")
+	assistGetDlgItem     = assistUser32.NewProc("GetDlgItem")
+	assistGetDlgItemText = assistUser32.NewProc("GetDlgItemTextW")
+	assistSetDlgItemText = assistUser32.NewProc("SetDlgItemTextW")
+	assistEnableWindow   = assistUser32.NewProc("EnableWindow")
+	assistSetFocus       = assistUser32.NewProc("SetFocus")
+	assistMessageBox     = assistUser32.NewProc("MessageBoxW")
 )
 
 type assistUpdate struct {
-	online bool
-	err    error
+	online         bool
+	desktopEnabled bool
+	err            error
 }
 
 type assistDialog struct {
@@ -111,7 +110,11 @@ func (d *assistDialog) handleMessage(hwnd, message, wParam, _ uintptr) uintptr {
 		}
 		if state.online {
 			if !d.ending {
-				setAssistText(hwnd, assistStatus, "Session active. This computer is accessible through MCP.")
+				status := "Session active. PowerShell is enabled."
+				if state.desktopEnabled {
+					status = "Session active. PowerShell and desktop control are enabled."
+				}
+				setAssistText(hwnd, assistStatus, status)
 			}
 		} else {
 			d.cancel()
@@ -142,26 +145,16 @@ func (d *assistDialog) join(hwnd uintptr) {
 		return
 	}
 
-	var driver string
-	if checked, _, _ := assistIsDlgButtonChecked.Call(hwnd, assistDesktop); checked == 1 {
-		var err error
-		driver, err = findCuaDriver("cua-driver")
-		if err != nil {
-			setAssistText(hwnd, assistStatus, "Install Cua Driver or clear Allow desktop control.")
-			return
-		}
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
 	setAssistText(hwnd, assistStatus, "Connecting…")
 	setAssistText(hwnd, assistCode, "")
 	d.setConnecting(hwnd, true)
-	go d.runSession(ctx, hwnd, code, driver)
+	go d.runSession(ctx, hwnd, code)
 }
 
 func (d *assistDialog) setConnecting(hwnd uintptr, connecting bool) {
 	setAssistControlEnabled(hwnd, assistCode, !connecting)
-	setAssistControlEnabled(hwnd, assistDesktop, !connecting)
 	setAssistControlEnabled(hwnd, assistOK, true)
 	if connecting {
 		setAssistText(hwnd, assistOK, "End Session")
@@ -174,7 +167,7 @@ func (d *assistDialog) setConnecting(hwnd uintptr, connecting bool) {
 	}
 }
 
-func (d *assistDialog) runSession(ctx context.Context, hwnd uintptr, code, driver string) {
+func (d *assistDialog) runSession(ctx context.Context, hwnd uintptr, code string) {
 	notify := func(state assistUpdate) {
 		d.updates <- state
 		iconPostMessage.Call(hwnd, assistWMUpdate, 0, 0)
@@ -182,11 +175,13 @@ func (d *assistDialog) runSession(ctx context.Context, hwnd uintptr, code, drive
 	home, _ := os.UserHomeDir()
 	name, _ := os.Hostname()
 	var host *computerMCPHost
-	err := runAssistHelper(ctx, pairingRelayURL(), code, name, func(secret string) http.Handler {
+	err := runAssistHelper(ctx, pairingRelayURL(), code, name, func(secret string, desktopEnabled bool) http.Handler {
 		host = newComputerMCPHost(secret, &powerShell{lookup: func() (string, error) { return findPowerShell("") }, workdir: home, slots: make(chan struct{}, 4)})
-		host.configure(computerUseConfig{Enabled: driver != "", Executable: driver})
+		host.configure(computerUseConfig{Enabled: desktopEnabled})
 		return host
-	}, func() { notify(assistUpdate{online: true}) })
+	}, func(desktopEnabled bool) {
+		notify(assistUpdate{online: true, desktopEnabled: desktopEnabled && desktopSupported})
+	})
 	if host != nil {
 		host.close()
 	}
@@ -220,7 +215,7 @@ func assistDialogTemplate() []uint16 {
 		edit        = 0x0081
 		static      = 0x0082
 	)
-	template := []uint16{dialogStyle & 0xffff, dialogStyle >> 16, 0, 0, 5, 0, 0, 242, 111, 0, 0}
+	template := []uint16{dialogStyle & 0xffff, dialogStyle >> 16, 0, 0, 4, 0, 0, 242, 94, 0, 0}
 	template = append(template, windows.StringToUTF16(assistTitle)...)
 	template = append(template, 9)
 	template = append(template, windows.StringToUTF16("MS Shell Dlg")...)
@@ -235,8 +230,7 @@ func assistDialogTemplate() []uint16 {
 	}
 	add(0, control, 12, 10, 218, 9, 0xffff, static, "Session code")
 	add(0x0080, control|tabStop|0x0080, 12, 23, 218, 14, assistCode, edit, "") // ES_AUTOHSCROLL | WS_BORDER
-	add(3, control|tabStop, 12, 43, 218, 12, assistDesktop, button, "Allow desktop control with Cua Driver")
-	add(1, control|tabStop, 12, 62, 78, 15, assistOK, button, "Allow access")
-	add(0x0080, control, 12, 83, 218, 23, assistStatus, static, "") // SS_NOPREFIX
+	add(1, control|tabStop, 12, 45, 78, 15, assistOK, button, "Allow access")
+	add(0x0080, control, 12, 66, 218, 23, assistStatus, static, "") // SS_NOPREFIX
 	return template
 }
