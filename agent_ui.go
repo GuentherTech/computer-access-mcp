@@ -9,6 +9,8 @@ import (
 	"github.com/GuentherTech/computer-access-mcp/internal/link"
 )
 
+const elevatedLaunchHeader = "X-Computer-Access-Elevated"
+
 type serviceView struct {
 	serviceConfig
 	URL string `json:"url"`
@@ -89,6 +91,12 @@ func (a *agent) uiHandler(token, host string) http.Handler {
 				return
 			}
 			if r.Method == "POST" && r.URL.Path == "/api/show" {
+				if processIsElevated() {
+					w.Header().Set(elevatedLaunchHeader, "true")
+				} else if r.Header.Get(elevatedLaunchHeader) == "true" {
+					w.WriteHeader(http.StatusConflict)
+					return
+				}
 				a.mu.RLock()
 				show := a.showGUI
 				a.mu.RUnlock()

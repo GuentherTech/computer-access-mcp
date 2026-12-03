@@ -60,9 +60,21 @@ func runAgent(args []string) error {
 		if *open && persist.Load(*configPath, &saved, true) == nil && len(saved.ManagementToken) >= 40 {
 			r, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/show", *port), nil)
 			r.Header.Set("Authorization", "Bearer "+saved.ManagementToken)
+			elevated := processIsElevated()
+			if elevated {
+				r.Header.Set(elevatedLaunchHeader, "true")
+			}
 			if response, requestErr := (&http.Client{Timeout: 3 * time.Second}).Do(r); requestErr == nil {
 				response.Body.Close()
-				if response.StatusCode == 204 {
+				if elevated && (response.StatusCode == http.StatusConflict ||
+					(response.StatusCode == http.StatusNoContent && response.Header.Get(elevatedLaunchHeader) != "true")) {
+					message := "Quit Computer Access from the system tray, then run it as administrator again to elevate PowerShell commands."
+					if !*headless {
+						showAgentLaunchError(message)
+					}
+					return errors.New(message)
+				}
+				if response.StatusCode == http.StatusNoContent {
 					return nil
 				}
 			}

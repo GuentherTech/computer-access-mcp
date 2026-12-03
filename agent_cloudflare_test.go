@@ -105,6 +105,17 @@ func TestCloudflareURLViewAndNoWebGUI(t *testing.T) {
 	if w.Code != 204 || !shown {
 		t.Fatal("second-instance activation failed")
 	}
+	shown = false
+	r.Header.Set(elevatedLaunchHeader, "true")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if processIsElevated() {
+		if w.Code != http.StatusNoContent || w.Header().Get(elevatedLaunchHeader) != "true" || !shown {
+			t.Fatal("second elevated instance should activate the elevated agent")
+		}
+	} else if w.Code != http.StatusConflict || shown {
+		t.Fatal("elevated launch should not activate a standard agent")
+	}
 }
 
 func TestDesktopAddEditAndDelete(t *testing.T) {
