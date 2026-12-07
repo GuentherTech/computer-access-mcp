@@ -2,24 +2,20 @@ package link
 
 import (
 	"crypto/rand"
-	"net/url"
-	"regexp"
 	"strings"
 	"time"
 )
 
 const (
 	AssistPath         = "/v1/assist"
-	AssistCheckPath    = AssistPath + "/check"
 	AssistCodesPath    = "/v1/assist-codes"
 	AssistCodeLifetime = 5 * time.Minute
 	assistAlphabet     = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 )
 
 type AssistTarget struct {
-	DeviceID      string `json:"device_id,omitempty"`
-	CloudflareURL string `json:"cloudflare_url,omitempty"`
-	Ticket        string `json:"ticket"`
+	DeviceID string `json:"device_id"`
+	Ticket   string `json:"ticket"`
 }
 
 type AssistCode struct {
@@ -45,15 +41,6 @@ func NormalizeAssistCode(raw string) string {
 	return code
 }
 
-var quickTunnelHost = regexp.MustCompile(`^[a-z0-9-]+\.trycloudflare\.com$`)
-
 func ValidAssistTarget(t AssistTarget) bool {
-	if !ValidID(t.Ticket) {
-		return false
-	}
-	if t.DeviceID != "" {
-		return t.CloudflareURL == "" && ValidID(t.DeviceID)
-	}
-	u, err := url.Parse(t.CloudflareURL)
-	return err == nil && u.Scheme == "https" && quickTunnelHost.MatchString(u.Host) && t.CloudflareURL == "https://"+u.Host
+	return ValidID(t.DeviceID) && ValidID(t.Ticket)
 }

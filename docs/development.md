@@ -12,18 +12,18 @@ That build opens a console window. Run `make build` to produce the desktop app a
 
 ## Build the installer
 
-You need GNU Make, [Inno Setup 6](https://jrsoftware.org/isinfo.php), and cloudflared on the build PC. Then run:
+Install GNU Make and Inno Setup on the build PC. See [Inno Setup 6](https://jrsoftware.org/isinfo.php). Then run the installer build.
 
 ```powershell
 make installer
 ```
 
-This writes `dist/computer-access-setup.exe`. It installs the desktop app, the portable Quick Assist helper, cloudflared, a Start menu shortcut, and the standard Inno Setup uninstaller.
+This writes `dist/computer-access-setup.exe`. It installs the desktop app, the portable Quick Assist helper, a Start menu shortcut, and the standard Inno Setup uninstaller.
 
-The Makefile finds cloudflared on PATH and looks for Inno Setup in its default install folder. Override either path if yours differ:
+The Makefile looks for Inno Setup in its default install folder. To use a different path, set `ISCC`.
 
 ```powershell
-make installer ISCC="C:/Tools/Inno/ISCC.exe" CLOUDFLARED="C:/Tools/cloudflared.exe"
+make installer ISCC="C:/Tools/Inno/ISCC.exe"
 ```
 
 The installer definition is [installer/setup.iss](../installer/setup.iss). There are no PowerShell build, install, or uninstall scripts.
@@ -38,7 +38,7 @@ The application version lives in `assets/app.rc`. After changing it or the icon 
 make test
 ```
 
-This runs `go test ./...` and `go vet ./...`. The PowerShell tests use PowerShell 7 or Windows PowerShell 5.1. The tests cover PowerShell through both the Cloudflare and relay paths, independent services, credential rotation, restart persistence, request cancellation, and authentication.
+This runs `go test ./...` and `go vet ./...`. The PowerShell tests use PowerShell 7 or Windows PowerShell 5.1. The tests cover PowerShell through the local server and relay, independent services, credential rotation, restart persistence, request cancellation, and authentication.
 
 The default test suite checks desktop tool discovery and input validation without interacting with the desktop.
 
@@ -49,8 +49,6 @@ $env:TEST_DESKTOP_INPUT = '1'
 go test -run '^TestDesktopInput$' -v
 Remove-Item Env:TEST_DESKTOP_INPUT
 ```
-
-Set `TEST_CLOUDFLARE=1` to include the live Cloudflare tests. They start a real Quick Tunnel and need internet access.
 
 ## Run a relay locally
 

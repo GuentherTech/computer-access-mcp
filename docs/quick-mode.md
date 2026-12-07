@@ -1,17 +1,15 @@
 # Quick mode reference
 
-These settings apply to `computer-access-mcp quick`. Quick mode uses temporary Cloudflare URLs and saves nothing. The desktop agent saves its services and tokens, and can use a hosted relay for URLs that never change.
+These settings apply to `computer-access-mcp quick`. Quick mode listens on loopback and saves nothing. The desktop agent uses a relay for remote access and saves its service URLs and tokens.
 
 ## Command-line flags
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-port` | `0` | HTTP port on `127.0.0.1`. Zero selects a free port. |
-| `-no-tunnel` | `false` | Runs the local HTTP server without starting cloudflared. |
 | `-workdir` | `.` | Default working directory for commands. Must exist. |
 | `-pwsh` | Auto-detect | PowerShell executable name or path. Auto-detect prefers PowerShell 7 and falls back to Windows PowerShell 5.1. |
-| `-cloudflared` | `cloudflared` | Cloudflared executable name or path. |
-| `-computer-use` | `false` | Adds Windows desktop tools alongside PowerShell. |
+| `-computer-use` | `true` | Adds Windows desktop tools alongside PowerShell. Set `-computer-use=false` to disable them. |
 
 `COMPUTER_ACCESS_TOKEN` overrides the generated bearer token. The value must contain at least 32 characters and no whitespace. Generated tokens contain 32 cryptographically random bytes encoded as URL-safe base64. The server prints the token once at startup and does not persist it.
 
@@ -23,7 +21,7 @@ The server uses the [official Go MCP SDK](https://github.com/modelcontextprotoco
 
 ## PowerShell tool
 
-The built-in command tool is `powershell`. Enabling `-computer-use` adds the [Windows desktop tools](reference.md#windows-desktop-control).
+The built-in command tool is `powershell`. On Windows, Quick mode also exposes the [desktop tools](reference.md#windows-desktop-control) by default.
 
 | Parameter | Required | Meaning |
 | --- | --- | --- |
@@ -59,12 +57,6 @@ The MCP initialization response directs clients to use `powershell` for command-
 
 These are instructions for the client model. They do not prevent a client from invoking its other tools. The server itself provides no separate file tools, filesystem sandbox, command allowlist, or per-command approval dialog. PowerShell runs with the permissions of the account that launched the server.
 
-## Cloudflare behavior
+## Startup and shutdown
 
-The server starts `cloudflared tunnel` with an empty temporary config and `--no-autoupdate`. The empty config prevents an existing named-tunnel config from overriding the Quick Tunnel. Cloudflared rewrites the origin Host header to the local listener address so the SDK's localhost protection accepts tunneled requests. Cloudflared logs go to stderr. The server extracts the assigned `https://*.trycloudflare.com` hostname and prints its `/mcp` endpoint to stdout.
-
-Startup fails if no hostname appears within 60 seconds. If cloudflared exits later, the server shuts down. Ctrl+C cancels active commands, stops cloudflared, and closes the HTTP listener. The server does not install a service or configure startup persistence.
-
-[Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) use temporary hostnames, require no account, and have no uptime guarantee. Quick Tunnels do not support SSE, which is why this server uses JSON responses. A client that requires a persistent SSE connection is incompatible with this transport configuration.
-
-The client must be able to resolve the generated hostname. Some DNS resolvers block new or tunnel-related domains. A `no such host` error during the live test means the test PC's resolver cannot resolve the hostname. The optional `TEST_CLOUDFLARE_DNS` environment variable selects a DNS server for test HTTP requests only, for example `1.1.1.1`. It does not change system DNS settings or affect the server executable.
+The server prints the local MCP URL and bearer token at startup. Ctrl+C cancels active commands and closes the HTTP listener.

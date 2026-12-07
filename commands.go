@@ -32,31 +32,26 @@ func runAgent(args []string) error {
 	}
 	flags := flag.NewFlagSet("agent", flag.ContinueOnError)
 	configPath := flags.String("config", path, "Persistent agent configuration")
-	relayURL := flags.String("relay", defaultRelayURL, "Relay URL, required only on first setup")
-	port := flags.Int("port", 17877, "Local management port")
-	open := flags.Bool("open", true, "Show the desktop management window; false starts in the tray")
+	relayURL := flags.String("relay", defaultRelayURL, "Relay URL to save for this agent")
+	port := flags.Int("port", 17877, "Local activation port")
+	open := flags.Bool("open", true, "Show the desktop window; false starts in the tray")
 	headless := flags.Bool("headless", false, "Run without a desktop window or tray")
-	mode := flags.String("mode", "", "Connection mode: cloudflare or relay")
-	cloudflared := flags.String("cloudflared", "", "Optional cloudflared executable path")
 	workdir := flags.String("workdir", home, "Default working folder for PowerShell")
 	pwsh := flags.String("pwsh", "", "PowerShell executable override (default: auto-detect)")
-	computerUse := flags.Bool("computer-use", false, "Enable Windows desktop control")
+	computerUse := flags.Bool("computer-use", true, "Enable Windows desktop control")
 
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if *port < 1 || *port > 65535 {
-		return errors.New("management port must be between 1 and 65535")
-	}
-	if *mode != "" && *mode != "cloudflare" && *mode != "relay" {
-		return errors.New("mode must be cloudflare or relay")
+		return errors.New("activation port must be between 1 and 65535")
 	}
 	a, err := openAgent(*configPath)
 	if err != nil {
 		// A second invocation activates the running native window.
 		var saved agentConfig
 		if *open && persist.Load(*configPath, &saved, true) == nil && len(saved.ManagementToken) >= 40 {
-			r, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/show", *port), nil)
+			r, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d%s", *port, activationPath), nil)
 			r.Header.Set("Authorization", "Bearer "+saved.ManagementToken)
 			elevated := processIsElevated()
 			if elevated {
@@ -83,35 +78,21 @@ func runAgent(args []string) error {
 	if err := registerInstallerMutex(); err != nil {
 		return err
 	}
-	if *relayURL != "" {
+	explicitFlags := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { explicitFlags[f.Name] = true })
+	savedRelayURL := a.snapshot().RelayURL
+	if *relayURL != "" && (explicitFlags["relay"] || savedRelayURL == "") {
 		base, err := link.BaseURL(*relayURL)
 		if err != nil {
 			return err
 		}
-		if a.snapshot().RelayURL != base {
+		if savedRelayURL != base {
 			if err := a.mutate(func(c *agentConfig) error {
-				if c.RelayURL != "" {
-					return errors.New("relay address is already saved; keeping it preserves your URLs")
-				}
 				c.RelayURL = base
-				c.Mode = "relay"
 				return nil
 			}); err != nil {
 				return err
 			}
-		}
-	}
-	if *mode != "" || *cloudflared != "" {
-		if err := a.mutate(func(c *agentConfig) error {
-			if *mode != "" {
-				c.Mode = *mode
-			}
-			if *cloudflared != "" {
-				c.Cloudflared = *cloudflared
-			}
-			return nil
-		}); err != nil {
-			return err
 		}
 	}
 	if key := os.Getenv("COMPUTER_ACCESS_ENROLLMENT_KEY"); key != "" {
@@ -119,9 +100,7 @@ func runAgent(args []string) error {
 			return err
 		}
 	}
-	computerFlags := map[string]bool{}
-	flags.Visit(func(f *flag.Flag) { computerFlags[f.Name] = true })
-	if computerFlags["computer-use"] {
+	if explicitFlags["computer-use"] {
 		if err := a.mutate(func(c *agentConfig) error {
 			c.ComputerUse.Enabled = *computerUse
 			return nil
@@ -153,14 +132,14 @@ func runAgent(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	a.quit = cancel
-	server := &http.Server{Handler: a.uiHandler(a.snapshot().ManagementToken, listener.Addr().String()), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	server := &http.Server{Handler: a.activationHandler(a.snapshot().ManagementToken, listener.Addr().String()), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	defer server.Close()
 	connectionDone := make(chan struct{})
-	go func() { defer close(connectionDone); a.connectionManager(ctx) }()
+	go func() { defer close(connectionDone); a.connectLoop(ctx) }()
 	defer func() { cancel(); <-connectionDone }()
-	fmt.Printf("\nComputer access agent\nMode: %s\nSaved configuration: %s\n\n", a.snapshot().Mode, *configPath)
+	fmt.Printf("\nComputer access agent\nSaved configuration: %s\n\n", *configPath)
 	for _, s := range a.view().Services {
 		if s.URL != "" {
 			fmt.Printf("%s\nURL: %s\nPassword: %s\n\n", s.Name, s.URL, s.Password)

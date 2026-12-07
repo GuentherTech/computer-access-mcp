@@ -45,8 +45,6 @@ type Server struct {
 	slots         chan struct{}
 	deviceSlots   map[string]chan struct{}
 	assistCodes   map[string]assistCodeEntry
-	assistProbes  chan struct{}
-	assistHTTP    *http.Client
 }
 
 func Open(path string) (*Server, error) {
@@ -55,8 +53,6 @@ func Open(path string) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{path: path, db: database{Devices: map[string]Device{}}, routes: map[string]routeRef{}, sessions: map[string]*yamux.Session{}, unlock: unlock, MaxDevices: 1000, slots: make(chan struct{}, 256), deviceSlots: map[string]chan struct{}{}}
-	s.assistProbes = make(chan struct{}, 16)
-	s.assistHTTP = &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if err := persist.Load(path, &s.db, false); err != nil && !errors.Is(err, os.ErrNotExist) {
 		unlock()
 		return nil, fmt.Errorf("load relay database: %w", err)

@@ -12,7 +12,7 @@ import (
 	"github.com/GuentherTech/computer-access-mcp/internal/link"
 )
 
-const hostedPairingRelay = "https://computer-acesss.gtinc.ca"
+const hostedPairingRelay = "https://computer-access.gtinc.ca"
 
 func pairingRelayURL() string {
 	if base := os.Getenv("COMPUTER_ACCESS_PAIRING_RELAY"); base != "" {
@@ -75,9 +75,6 @@ func runAssistHelper(ctx context.Context, base, code, hostname string, handler f
 	if !link.ValidAssistTarget(target) {
 		return errors.New("the pairing relay returned an invalid destination")
 	}
-	endpoint := target.CloudflareURL + link.AssistPath
-	if target.DeviceID != "" {
-		endpoint = base + link.AssistPath + "/" + target.DeviceID
-	}
+	endpoint := base + link.AssistPath + "/" + target.DeviceID
 	return runAssistTunnel(ctx, endpoint, target.Ticket, hostname, handler, online)
 }

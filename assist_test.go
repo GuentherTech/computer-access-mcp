@@ -5,75 +5,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/GuentherTech/computer-access-mcp/internal/link"
-	"github.com/GuentherTech/computer-access-mcp/internal/relay"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const assistTestTunnelHost = "assist-fixture.trycloudflare.com"
-
-type assistTestTunnel struct {
-	origin    *url.URL
-	transport http.RoundTripper
-}
-
-func (t assistTestTunnel) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Host == assistTestTunnelHost {
-		r = r.Clone(r.Context())
-		r.URL.Scheme, r.URL.Host, r.Host = t.origin.Scheme, t.origin.Host, t.origin.Host
-	}
-	return t.transport.RoundTrip(r)
-}
-
 func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
-	for _, tc := range []struct {
-		mode           string
-		desktopEnabled bool
-	}{{"cloudflare", false}, {"cloudflare", true}, {"relay", false}, {"relay", true}} {
-		t.Run(fmt.Sprintf("%s/desktop=%t", tc.mode, tc.desktopEnabled), func(t *testing.T) {
-			var a *agent
-			var base, pairingBase string
-			if tc.mode == "relay" {
-				fixture := newFixture(t)
-				a, base = fixture.agent, fixture.http.URL
-				pairingBase = base
-			} else {
-				var err error
-				a, err = openAgent(filepath.Join(t.TempDir(), "agent.dat"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(a.close)
-				direct := httptest.NewServer(http.HandlerFunc(a.directHandler))
-				t.Cleanup(direct.Close)
-				origin, err := url.Parse(direct.URL)
-				if err != nil {
-					t.Fatal(err)
-				}
-				transport := http.DefaultTransport
-				http.DefaultTransport = assistTestTunnel{origin: origin, transport: transport}
-				t.Cleanup(func() { http.DefaultTransport = transport })
-				registry, err := relay.Open(filepath.Join(t.TempDir(), "relay.json"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(registry.Close)
-				pairing := httptest.NewServer(registry)
-				t.Cleanup(pairing.Close)
-				pairingBase = pairing.URL
-				t.Setenv("COMPUTER_ACCESS_PAIRING_RELAY", pairingBase)
-				base = "https://" + assistTestTunnelHost
-				a.publicURL, a.connected = base, true
-			}
+	for _, desktopEnabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("desktop=%t", desktopEnabled), func(t *testing.T) {
+			fixture := newFixture(t)
+			a, base := fixture.agent, fixture.http.URL
 			if err := a.mutate(func(c *agentConfig) error {
-				c.ComputerUse.Enabled = tc.desktopEnabled
+				c.ComputerUse.Enabled = desktopEnabled
 				return nil
 			}); err != nil {
 				t.Fatal(err)
@@ -119,8 +65,8 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 				done := make(chan error, 1)
 				go func() {
 					handler := func(secret string, desktopEnabled bool) http.Handler {
-						if desktopEnabled != tc.desktopEnabled {
-							t.Errorf("helper desktop setting = %v, want %v", desktopEnabled, tc.desktopEnabled)
+						if desktopEnabled != desktopEnabled {
+							t.Errorf("helper desktop setting = %v, want %v", desktopEnabled, desktopEnabled)
 						}
 						server := newMCPServer(&powerShell{}, instructions)
 						if desktopEnabled || tag == "second" {
@@ -132,7 +78,7 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 						})
 						return authenticateMCP(secret, mcpTransport(server))
 					}
-					done <- runAssistHelper(ctx, pairingBase, strings.ToLower(code), "ASSIST-PC", handler, func(bool) {})
+					done <- runAssistHelper(ctx, base, strings.ToLower(code), "ASSIST-PC", handler, func(bool) {})
 				}()
 				return code, cancel, done
 			}
@@ -141,7 +87,7 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 			}
 			firstCode, _, firstDone := join("first")
 			waitFor(t, func() bool { return len(a.listDevices()) == 2 }, "first assisted device")
-			replayErr := runAssistHelper(context.Background(), pairingBase, firstCode, "REPLAY", nil, nil)
+			replayErr := runAssistHelper(context.Background(), base, firstCode, "REPLAY", nil, nil)
 			if replayErr == nil || !strings.Contains(replayErr.Error(), "already used") {
 				t.Fatalf("expected consumed code to be rejected: %v", replayErr)
 			}
@@ -173,7 +119,7 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 			assertResult(call("powershell", map[string]any{"device": "Front desk", "script": "test"}), "first:test")
 			assertResult(call("powershell", map[string]any{"device": listed[2].ID, "script": "test"}), "second:test")
 			assertResult(call("device_list_tools", map[string]any{"device": "Front desk"}), "powershell")
-			if tc.desktopEnabled {
+			if desktopEnabled {
 				assertResult(call("device_list_tools", map[string]any{"device": "Front desk"}), "desktop_capture")
 				assertResult(call("device_list_tools", map[string]any{"device": listed[2].ID}), "desktop_focus")
 				result := call("device_call_tool", map[string]any{"device": "Front desk", "name": "desktop_end_session", "arguments": map[string]string{"session": "unknown"}})
@@ -195,7 +141,7 @@ func TestQuickAssistThroughExistingEndpoint(t *testing.T) {
 			assertResult(call("device_call_tool", map[string]any{"device": "Front desk", "name": "powershell", "arguments": map[string]string{"script": "generic"}}), "first:generic")
 			cancelSecond()
 			waitFor(t, func() bool { return len(a.listDevices()) == 1 }, "helper disconnect")
-			if tc.desktopEnabled {
+			if desktopEnabled {
 				if err := a.mutate(func(c *agentConfig) error {
 					c.ComputerUse.Enabled = false
 					return nil

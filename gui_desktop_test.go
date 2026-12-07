@@ -26,7 +26,7 @@ func layoutTestUI() *desktopUI {
 	u.password.SingleLine = true
 	s := newService("PowerShell MCP")
 	u.selected = s.ID
-	u.view = agentView{Name: "DEV-PC", Enabled: true, Connected: true, Services: []serviceView{{serviceConfig: s, URL: "https://example.trycloudflare.com/s/" + s.URLID}}}
+	u.view = agentView{Name: "DEV-PC", Enabled: true, Connected: true, Services: []serviceView{{serviceConfig: s, URL: "https://relay.example.com/s/" + s.URLID}}}
 	return u
 }
 

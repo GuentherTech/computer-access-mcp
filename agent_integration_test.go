@@ -48,7 +48,7 @@ func newFixture(t *testing.T) *relayFixture {
 	}
 	f.agent.builtinToken = link.NewSecret()
 	f.agent.builtinHandler = newHandler(f.agent.builtinToken, &powerShell{lookup: func() (string, error) { return findPowerShell("") }, workdir: t.TempDir(), slots: make(chan struct{}, 4)})
-	if err := f.agent.mutate(func(c *agentConfig) error { c.Mode = "relay"; c.RelayURL = f.http.URL; return nil }); err != nil {
+	if err := f.agent.mutate(func(c *agentConfig) error { c.RelayURL = f.http.URL; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	f.startAgent()
@@ -328,7 +328,7 @@ func TestRelayStreamsAndCancels(t *testing.T) {
 	}
 }
 
-func TestSavedCredentialsAndManagementAuthentication(t *testing.T) {
+func TestSavedCredentials(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent.dat")
 	a, err := openAgent(path)
 	if err != nil {
@@ -347,25 +347,6 @@ func TestSavedCredentialsAndManagementAuthentication(t *testing.T) {
 	if runtime.GOOS == "windows" && (!bytes.HasPrefix(data, []byte("CAMCP-DPAPI")) || bytes.Contains(data, []byte(c.DeviceSecret)) || bytes.Contains(data, []byte(c.Services[0].Password))) {
 		t.Fatal("Windows config contains plaintext credentials")
 	}
-	handler := a.uiHandler(c.ManagementToken, "127.0.0.1:17877")
-	for _, tc := range []struct {
-		token, host, origin string
-		want                int
-	}{
-		{"", "127.0.0.1:17877", "", 401}, {c.ManagementToken, "evil.example", "", 403}, {c.ManagementToken, "127.0.0.1:17877", "https://evil.example", 403}, {c.ManagementToken, "127.0.0.1:17877", "http://127.0.0.1:17877", 200},
-	} {
-		r := httptest.NewRequest("GET", "http://"+tc.host+"/api/state", nil)
-		r.Header.Set("Authorization", "Bearer "+tc.token)
-		r.Header.Set("Origin", tc.origin)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != tc.want {
-			t.Fatalf("management auth returned %d, want %d", w.Code, tc.want)
-		}
-		if w.Code == 200 && (strings.Contains(w.Body.String(), c.DeviceSecret) || strings.Contains(w.Body.String(), c.ManagementToken)) {
-			t.Fatal("management view leaks agent credentials")
-		}
-	}
 	before := a.snapshot()
 	oldPath := a.path
 	a.path = filepath.Join(path, "invalid")
@@ -381,56 +362,6 @@ func TestProxyServicesRejected(t *testing.T) {
 	s.Kind = "http"
 	if err := validateService(s); err == nil {
 		t.Fatal("accepted retired HTTP service")
-	}
-	a, err := openAgent(filepath.Join(t.TempDir(), "agent.dat"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.close()
-	handler := a.uiHandler(a.snapshot().ManagementToken, "127.0.0.1:17877")
-	for _, body := range []string{`{"name":"Proxy","kind":"http","target":"http://127.0.0.1:9000"}`, `{"name":"Proxy","target":"http://127.0.0.1:9000"}`} {
-		r := httptest.NewRequest("POST", "http://127.0.0.1:17877/api/services", strings.NewReader(body))
-		r.Header.Set("Authorization", "Bearer "+a.snapshot().ManagementToken)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != 400 {
-			t.Fatalf("proxy configuration returned %d", w.Code)
-		}
-	}
-}
-
-func TestManagementServiceUpdates(t *testing.T) {
-	a, err := openAgent(filepath.Join(t.TempDir(), "agent.dat"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.close()
-	handler := a.uiHandler(a.snapshot().ManagementToken, "127.0.0.1:17877")
-	id := a.snapshot().Services[0].ID
-	send := func(method, path, body string) int {
-		r := httptest.NewRequest(method, "http://127.0.0.1:17877"+path, strings.NewReader(body))
-		r.Header.Set("Authorization", "Bearer "+a.snapshot().ManagementToken)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w.Code
-	}
-	for _, tc := range []struct {
-		method, path, body string
-		code               int
-	}{
-		{"PATCH", "/api/services/" + id, `{"name":"Renamed"}`, 204},
-		{"POST", "/api/services/" + id + "/power", `{"enabled":false}`, 204},
-		{"POST", "/api/services/" + id + "/power", `{"enabled":true,"name":"x"}`, 400},
-		{"PATCH", "/api/services/" + id, `{"name":"x","enabled":false}`, 400},
-		{"PATCH", "/api/services/" + id, `{"name":" "}`, 400},
-		{"PATCH", "/api/services/" + link.NewID(), `{"name":"Missing"}`, 400},
-	} {
-		if code := send(tc.method, tc.path, tc.body); code != tc.code {
-			t.Fatalf("%s %s %s returned %d, want %d", tc.method, tc.path, tc.body, code, tc.code)
-		}
-	}
-	if s := a.snapshot().Services[0]; s.Name != "Renamed" || s.Enabled {
-		t.Fatalf("management updates not saved: %+v", s)
 	}
 }
 
@@ -503,7 +434,7 @@ func TestDevicesRemainIndependent(t *testing.T) {
 	defer other.close()
 	other.builtinToken = link.NewSecret()
 	other.builtinHandler = newHandler(other.builtinToken, &powerShell{lookup: func() (string, error) { return findPowerShell("") }, workdir: t.TempDir(), slots: make(chan struct{}, 4)})
-	if err := other.mutate(func(c *agentConfig) error { c.Mode = "relay"; c.RelayURL = f.http.URL; return nil }); err != nil {
+	if err := other.mutate(func(c *agentConfig) error { c.RelayURL = f.http.URL; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

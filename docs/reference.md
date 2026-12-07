@@ -8,24 +8,20 @@
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `-mode` | Saved mode, Cloudflare for new agents | `cloudflare` or `relay`. |
-| `-cloudflared` | Auto-detect | cloudflared executable path. Searches beside the agent, then PATH. |
-| `-relay` | Saved address or build-time default | Relay origin. Setting this selects relay mode unless `-mode` overrides it. HTTPS is required except on loopback. |
+| `-relay` | Saved address or build-time default | Relay origin. Required for remote access. HTTPS is required except on loopback. |
 | `-config` | User config directory, `ComputerAccess/agent.dat` | Saved agent configuration. |
-| `-port` | `17877` | Private control API port on `127.0.0.1`. |
+| `-port` | `17877` | Private activation port on `127.0.0.1`. |
 | `-open` | `true` | Shows the local Gio desktop window. False starts in the tray without a window. |
 | `-headless` | `false` | Runs without the desktop window or tray. |
 | `-workdir` | Current user's home directory | Default PowerShell working folder. |
 | `-pwsh` | Auto-detect | PowerShell executable name or path. Auto-detect prefers PowerShell 7 and falls back to Windows PowerShell 5.1. |
-| `-computer-use` | Saved setting, `false` for new agents | Enables Windows desktop tools for every service. Explicit `-computer-use=false` disables them. |
+| `-computer-use` | Saved setting, `true` for new agents | Enables Windows desktop tools for every service. Explicit `-computer-use=false` disables them. |
 
 `COMPUTER_ACCESS_ENROLLMENT_KEY` supplies an optional relay enrollment key. The key is saved in the private agent configuration. The settings screen can also set it.
 
 `main.defaultRelayURL` is a build-time string set with Go's `-ldflags -X` option. It provides the first-run relay address for distributed agents.
 
-The Windows desktop app uses Gio. Closing its window destroys the main window while the agent and tray remain running. The tray Open action creates the window again. A private authenticated loopback API activates the existing window when another instance starts. The API checks HTTP Host and Origin and serves no management website.
-
-Cloudflare mode runs a Quick Tunnel on the PC and maps `/s/<url-id>` to the built-in MCP server. Its hostname changes whenever the tunnel restarts. The PowerShell MCP server uses JSON responses over Streamable HTTP.
+The Windows desktop app uses Gio. Closing its window destroys the main window while the agent and tray remain running. The tray Open action creates the window again. When another instance starts, it sends an authenticated request to the loopback endpoint `POST /api/show` to activate the existing window. The endpoint checks the HTTP Host and Origin.
 
 ### Relay flags
 
@@ -44,22 +40,22 @@ Explicit flags override these environment defaults. When `RAILWAY_SERVICE_ID` is
 
 ## Service identities and credentials
 
-Each service has an internal ID, a public URL ID, a random password, an enabled state, and a built-in PowerShell MCP handler. The public address is `<tunnel-or-relay-origin>/s/<url-id>`.
+Each service has an internal ID, a public URL ID, a random password, an enabled state, and a built-in PowerShell MCP handler. The public address is `<relay-origin>/s/<url-id>`.
 
-The agent generates and saves service IDs and passwords before exposing services. In Cloudflare mode, only the hostname changes on a tunnel restart. In relay mode, the complete URL remains stable. It does not generate replacements on disconnects, failed enrollment, upgrades, or restarts. A corrupt saved configuration causes an error rather than creating replacement identities.
+The agent generates and saves service IDs and passwords before exposing services. The URL stays stable across disconnects, failed enrollment, upgrades, and restarts. A corrupt saved configuration causes an error rather than creating replacement identities.
 
 | Action | URL | Password |
 | --- | --- | --- |
-| Agent or service off/on | Path preserved; Cloudflare hostname may change | Preserved |
-| Agent or relay restart | Relay URL preserved; Cloudflare hostname changes on tunnel restart | Preserved |
+| Agent or service off/on | Preserved | Preserved |
+| Agent or relay restart | Preserved | Preserved |
 | Edit service name | Preserved | Preserved |
 | Regenerate password | Preserved | Replaced |
 | Regenerate URL | Replaced | Preserved |
 | Delete service | Revoked | Revoked |
 
-Clients authenticate with `Authorization: Bearer <service-password>`. Passwords in query strings are not accepted. Each service uses a separate password. The agent validates credentials. In relay mode, the relay validates them too. The agent also validates the current public URL ID, so a stale relay manifest cannot restore a revoked URL or password.
+Clients authenticate with `Authorization: Bearer <service-password>`. Passwords in query strings are not accepted. Each service uses a separate password. The agent and relay both validate credentials. The agent also validates the current public URL ID, so a stale relay manifest cannot restore a revoked URL or password.
 
-The configured relay origin is fixed after setup because it forms part of every public URL. Changing DNS or moving the relay server while retaining the same public origin does not change service URLs. Deleting the agent configuration discards its identities. Windows DPAPI configuration files are tied to the Windows user and machine; copying the file to a different PC does not migrate it.
+Changing the relay address in Settings or with `agent -relay` updates the origin of each service URL. The agent reconnects using its saved device credentials, service paths, and bearer tokens. Deleting the agent configuration discards its identities. Windows DPAPI configuration files are tied to the Windows user and machine; copying the file to a different PC does not migrate it.
 
 ## PowerShell services
 
@@ -91,7 +87,7 @@ Reconnect the MCP client after changing desktop settings to refresh its tool lis
 
 ## Connections and limits
 
-In hosted relay mode, the agent reconnects automatically with a backoff of up to 15 seconds. All services share one outbound WebSocket, with a separate multiplexed stream for each HTTP request. Updates synchronize over an authenticated HTTP control request without reconnecting unrelated services.
+The agent reconnects to the relay automatically with a backoff of up to 15 seconds. All services share one outbound WebSocket, with a separate multiplexed stream for each HTTP request. Updates synchronize over an authenticated HTTP control request without reconnecting unrelated services.
 
 The limit is 32 services per device. Hosted relay limits are 16 concurrent public requests per device, 256 concurrent public requests per relay process, 16 MiB public request bodies, and 130 seconds per public request. HTTP responses stream through the relay, including SSE. Public WebSocket service upgrades return HTTP 501. The agent's own outbound WebSocket is supported.
 

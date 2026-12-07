@@ -1,6 +1,5 @@
 GO ?= go
 ISCC ?= C:/Program Files (x86)/Inno Setup 6/ISCC.exe
-CLOUDFLARED ?= $(shell where.exe cloudflared.exe)
 WINDRES ?= windres
 
 export CGO_ENABLED := 0
@@ -16,8 +15,7 @@ test:
 	$(GO) vet ./...
 
 installer: build
-	$(if $(strip $(CLOUDFLARED)),,$(error cloudflared.exe is not on PATH; set CLOUDFLARED to its full path))
-	"$(ISCC)" /Qp "/DCloudflaredPath=$(CLOUDFLARED)" installer/setup.iss
+	"$(ISCC)" /Qp installer/setup.iss
 
 # Only needed after changing the icon or Windows version resource.
 icons:

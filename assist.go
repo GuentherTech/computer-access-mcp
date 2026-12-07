@@ -58,12 +58,8 @@ func (a *agent) startAssist(ctx context.Context) error {
 		a.mu.Unlock()
 		return errors.New("end a session before connecting another computer")
 	}
-	target := link.AssistTarget{Ticket: link.NewID(), CloudflareURL: a.publicURL}
-	base, authorization := pairingRelayURL(), ""
-	if a.config.Mode == "relay" {
-		base, authorization = a.config.RelayURL, a.config.DeviceSecret
-		target.DeviceID, target.CloudflareURL = a.config.DeviceID, ""
-	}
+	target := link.AssistTarget{DeviceID: a.config.DeviceID, Ticket: link.NewID()}
+	base, authorization := a.config.RelayURL, a.config.DeviceSecret
 	hash := link.Hash(target.Ticket)
 	a.assist.invite = assistInvite{hash: hash}
 	a.mu.Unlock()
@@ -96,23 +92,6 @@ func (a *agent) pendingAssist() assistInvite {
 		return a.assist.invite
 	}
 	return assistInvite{}
-}
-
-func (a *agent) checkAssistTunnel(w http.ResponseWriter, r *http.Request) {
-	ticket := link.Bearer(r)
-	if r.Method != http.MethodGet || r.ContentLength != 0 || r.Header.Get("Origin") != "" || !link.ValidID(ticket) {
-		http.NotFound(w, r)
-		return
-	}
-	a.mu.RLock()
-	invite := a.assist.invite
-	ok := a.config.Enabled && a.config.Mode == "cloudflare" && a.connected && invite.code == "" && link.Match(ticket, invite.hash)
-	a.mu.RUnlock()
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *agent) cancelAssistInvite() {
@@ -195,7 +174,7 @@ func (a *agent) listDevices() []deviceInfo {
 	return devices
 }
 
-func (a *agent) acceptAssist(w http.ResponseWriter, r *http.Request, mode string) {
+func (a *agent) acceptAssist(w http.ResponseWriter, r *http.Request) {
 	secret := link.Bearer(r)
 	if r.Method != http.MethodGet || r.ContentLength != 0 || r.Header.Get("Origin") != "" || !link.ValidID(secret) ||
 		!strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
@@ -210,7 +189,7 @@ func (a *agent) acceptAssist(w http.ResponseWriter, r *http.Request, mode string
 	defer cancel()
 	a.mu.Lock()
 	invite := a.assist.invite
-	if !a.config.Enabled || len(a.runtimes) == 0 || mode != a.config.Mode || !time.Now().Before(invite.expires) ||
+	if !a.config.Enabled || len(a.runtimes) == 0 || !time.Now().Before(invite.expires) ||
 		!link.Match(secret, invite.hash) || len(a.assist.devices) >= maxAssistDevices {
 		a.mu.Unlock()
 		http.Error(w, "Pairing code is invalid, expired, or already used", http.StatusUnauthorized)

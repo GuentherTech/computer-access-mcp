@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -51,11 +50,9 @@ func run() error {
 func runQuick(args []string) error {
 	flags := flag.NewFlagSet("quick", flag.ContinueOnError)
 	port := flags.Int("port", 0, "Loopback port; 0 selects a free port")
-	noTunnel := flags.Bool("no-tunnel", false, "Serve locally without Cloudflare")
 	pwsh := flags.String("pwsh", "", "PowerShell executable override (default: auto-detect)")
-	cloudflared := flags.String("cloudflared", "cloudflared", "cloudflared executable")
 	workdir := flags.String("workdir", ".", "Default working directory for commands")
-	computerUse := flags.Bool("computer-use", false, "Enable Windows desktop control")
+	computerUse := flags.Bool("computer-use", true, "Enable Windows desktop control")
 
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -66,13 +63,6 @@ func runQuick(args []string) error {
 	shell, err := findPowerShell(*pwsh)
 	if err != nil {
 		return fmt.Errorf("find PowerShell (use -pwsh to set its path): %w", err)
-	}
-	var tunnelBinary string
-	if !*noTunnel {
-		tunnelBinary, err = exec.LookPath(*cloudflared)
-		if err != nil {
-			return fmt.Errorf("cloudflared not found; install it or set -cloudflared: %w", err)
-		}
 	}
 	dir, err := filepath.Abs(*workdir)
 	if err != nil {
@@ -125,25 +115,7 @@ func runQuick(args []string) error {
 		_ = server.Close()
 	}()
 	localURL := "http://" + listener.Addr().String()
-	publicURL := localURL
-	var tunnel *tunnelProcess
-	if !*noTunnel {
-		fmt.Fprintln(os.Stderr, "Starting Cloudflare tunnel...")
-		tunnel, err = startTunnel(ctx, tunnelBinary, localURL, os.Stderr)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
-		}
-		defer tunnel.stop()
-		publicURL = tunnel.url
-	}
-	fmt.Printf("\nComputer Access\n\nServer URL:     %s/mcp\nTransport:      Streamable HTTP\nAuthentication: Bearer Token\nBearer token:   %s\nWorking folder: %s\n\nCommands run with your Windows account's permissions.\nKeep the bearer token private. Press Ctrl+C to stop.\n\n", publicURL, token, dir)
-	var tunnelDone <-chan error
-	if tunnel != nil {
-		tunnelDone = tunnel.done
-	}
+	fmt.Printf("\nComputer Access\n\nServer URL:     %s/mcp\nTransport:      Streamable HTTP\nAuthentication: Bearer Token\nBearer token:   %s\nWorking folder: %s\n\nCommands run with your Windows account's permissions.\nKeep the bearer token private. Press Ctrl+C to stop.\n\n", localURL, token, dir)
 	select {
 	case <-ctx.Done():
 		return nil
@@ -152,10 +124,5 @@ func runQuick(args []string) error {
 			return nil
 		}
 		return err
-	case err := <-tunnelDone:
-		if ctx.Err() != nil {
-			return nil
-		}
-		return fmt.Errorf("Cloudflare tunnel stopped: %v", err)
 	}
 }

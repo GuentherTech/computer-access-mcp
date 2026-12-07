@@ -46,27 +46,21 @@ func (s *Server) handleAssistCodes(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid pairing target", http.StatusBadRequest)
 		return
 	}
-	if target.CloudflareURL != "" && !s.checkAssistTunnel(r, target) {
-		http.Error(w, "Quick Tunnel did not confirm pairing", http.StatusServiceUnavailable)
-		return
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
 		http.Error(w, "Relay is stopping", http.StatusServiceUnavailable)
 		return
 	}
-	if target.DeviceID != "" {
-		device, ok := s.db.Devices[target.DeviceID]
-		session := s.sessions[target.DeviceID]
-		if !ok || !link.Match(link.Bearer(r), device.SecretHash) || !device.Manifest.Enabled || session == nil || session.IsClosed() {
-			deny(w)
-			return
-		}
+	device, ok := s.db.Devices[target.DeviceID]
+	session := s.sessions[target.DeviceID]
+	if !ok || !link.Match(link.Bearer(r), device.SecretHash) || !device.Manifest.Enabled || session == nil || session.IsClosed() {
+		deny(w)
+		return
 	}
 	now := time.Now()
 	for code, entry := range s.assistCodes {
-		if !now.Before(entry.expires) || (entry.target.DeviceID == target.DeviceID && entry.target.CloudflareURL == target.CloudflareURL) {
+		if !now.Before(entry.expires) || entry.target.DeviceID == target.DeviceID {
 			delete(s.assistCodes, code)
 		}
 	}
@@ -85,24 +79,4 @@ func (s *Server) handleAssistCodes(w http.ResponseWriter, r *http.Request) {
 	s.assistCodes[code] = assistCodeEntry{target: target, expires: expires}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(link.AssistCode{Code: code})
-}
-
-func (s *Server) checkAssistTunnel(r *http.Request, target link.AssistTarget) bool {
-	select {
-	case s.assistProbes <- struct{}{}:
-		defer func() { <-s.assistProbes }()
-	default:
-		return false
-	}
-	request, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target.CloudflareURL+link.AssistCheckPath, nil)
-	if err != nil {
-		return false
-	}
-	request.Header.Set("Authorization", "Bearer "+target.Ticket)
-	response, err := s.assistHTTP.Do(request)
-	if err != nil {
-		return false
-	}
-	response.Body.Close()
-	return response.StatusCode == http.StatusNoContent
 }

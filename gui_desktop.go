@@ -64,11 +64,9 @@ type desktopUI struct {
 	deviceName     widget.Editor
 	relayURL       widget.Editor
 	enrollmentKey  widget.Editor
-	cloudflared    widget.Editor
 	computerUse    widget.Bool
 	exposeLocal    widget.Bool
 	assistResult   chan error
-	relayMode      widget.Bool
 	settingsLoaded bool
 	quitting       bool
 	inlineID       string
@@ -99,7 +97,7 @@ func runDesktopGUI(ctx context.Context, a *agent, show bool) error {
 	u.password.SingleLine = true
 	u.password.ReadOnly = true
 	u.password.Mask = '•'
-	for _, editor := range []*widget.Editor{&u.name, &u.deviceName, &u.relayURL, &u.enrollmentKey, &u.cloudflared, &u.inlineName} {
+	for _, editor := range []*widget.Editor{&u.name, &u.deviceName, &u.relayURL, &u.enrollmentKey, &u.inlineName} {
 		editor.SingleLine = true
 	}
 	u.enrollmentKey.Mask = '•'
@@ -278,11 +276,7 @@ func (u *desktopUI) update(gtx layout.Context) {
 		u.openService()
 	}
 	if u.button("save-connection").Clicked(gtx) {
-		mode := "cloudflare"
-		if u.relayMode.Value {
-			mode = "relay"
-		}
-		err := u.agent.saveDesktopSettings(mode, u.deviceName.Text(), u.relayURL.Text(), u.enrollmentKey.Text(), u.cloudflared.Text(), computerUseConfig{Enabled: u.computerUse.Value}, !u.exposeLocal.Value)
+		err := u.agent.saveDesktopSettings(u.deviceName.Text(), u.relayURL.Text(), u.enrollmentKey.Text(), computerUseConfig{Enabled: u.computerUse.Value}, !u.exposeLocal.Value)
 		u.report(err)
 		if err == nil {
 			u.enrollmentKey.SetText("")
@@ -311,7 +305,7 @@ func (u *desktopUI) update(gtx layout.Context) {
 		if s.URL != "" {
 			u.copy(gtx, s.URL, "URL copied")
 		} else {
-			u.message = "No tunnel URL"
+			u.message = "No service URL"
 		}
 	}
 	if u.button("copy-password").Clicked(gtx) {
@@ -367,10 +361,8 @@ func (u *desktopUI) loadSettings() {
 	c := u.agent.snapshot()
 	u.deviceName.SetText(c.Name)
 	u.relayURL.SetText(c.RelayURL)
-	u.cloudflared.SetText(c.Cloudflared)
 	u.computerUse.Value = c.ComputerUse.Enabled
 	u.exposeLocal.Value = !c.HideLocal
-	u.relayMode.Value = c.Mode == "relay"
 	u.settingsLoaded = true
 }
 
@@ -553,8 +545,11 @@ func (u *desktopUI) header(gtx layout.Context) layout.Dimensions {
 	status := "off"
 	if u.view.Enabled {
 		status = "connecting"
-		if u.view.Connected {
+		switch {
+		case u.view.Connected:
 			status = "online"
+		case u.view.RelayURL == "":
+			status = "set a relay URL"
 		}
 	}
 	power := "Start"
@@ -659,7 +654,7 @@ func (u *desktopUI) serviceDetails(gtx layout.Context) layout.Dimensions {
 		})
 	}
 	children = append(children,
-		u.valueRow("URL", &u.url, "Waiting for tunnel", u.btn("copy-url", "Copy", false), u.btn("regen-url", "Rotate", false)),
+		u.valueRow("URL", &u.url, "Set a relay URL", u.btn("copy-url", "Copy", false), u.btn("regen-url", "Rotate", false)),
 		u.valueRow("Token", &u.password, "", u.btn("copy-password", "Copy", false), u.btn("reveal", reveal, false), u.btn("regen-password", "Rotate", false)),
 		layout.Spacer{Height: 4}.Layout,
 		func(gtx layout.Context) layout.Dimensions {
@@ -678,14 +673,7 @@ func (u *desktopUI) connection(gtx layout.Context) layout.Dimensions {
 	}
 	children := []layout.Widget{u.field("Device", &u.deviceName, "Hostname"), func(gtx layout.Context) layout.Dimensions {
 		return material.CheckBox(u.theme, &u.exposeLocal, "Expose this computer").Layout(gtx)
-	}, func(gtx layout.Context) layout.Dimensions {
-		return material.CheckBox(u.theme, &u.relayMode, "Hosted relay").Layout(gtx)
-	}}
-	if !u.relayMode.Value {
-		children = append(children, u.field("cloudflared", &u.cloudflared, "Auto-detect"))
-	} else {
-		children = append(children, u.field("Relay URL", &u.relayURL, "https://connect.example.com"), u.field("Enrollment key", &u.enrollmentKey, "Unchanged"))
-	}
+	}, u.field("Relay URL", &u.relayURL, "https://connect.example.com"), u.field("Enrollment key", &u.enrollmentKey, "Unchanged")}
 	children = append(children, func(gtx layout.Context) layout.Dimensions {
 		return material.CheckBox(u.theme, &u.computerUse, "Allow desktop control").Layout(gtx)
 	})

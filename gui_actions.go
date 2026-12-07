@@ -2,8 +2,9 @@ package main
 
 import (
 	"errors"
-	"github.com/GuentherTech/computer-access-mcp/internal/link"
 	"strings"
+
+	"github.com/GuentherTech/computer-access-mcp/internal/link"
 )
 
 func (a *agent) saveDesktopService(id, name string) error {
@@ -52,20 +53,12 @@ func (a *agent) desktopServiceAction(id, action string) error {
 	})
 }
 
-func (a *agent) saveDesktopConnection(mode, name, relayURL, key, cloudflared string) error {
-	config := a.snapshot()
-	return a.saveDesktopSettings(mode, name, relayURL, key, cloudflared, config.ComputerUse, config.HideLocal)
-}
-
-func (a *agent) saveDesktopSettings(mode, name, relayURL, key, cloudflared string, computer computerUseConfig, hideLocal bool) error {
-	if mode != "relay" && mode != "cloudflare" {
-		return errors.New("invalid connection mode")
-	}
+func (a *agent) saveDesktopSettings(name, relayURL, key string, computer computerUseConfig, hideLocal bool) error {
 	if strings.TrimSpace(name) == "" || len(name) > 100 {
 		return errors.New("device name must contain 1 to 100 characters")
 	}
 	var base string
-	if mode == "relay" {
+	if strings.TrimSpace(relayURL) != "" {
 		var err error
 		base, err = link.BaseURL(relayURL)
 		if err != nil {
@@ -73,19 +66,12 @@ func (a *agent) saveDesktopSettings(mode, name, relayURL, key, cloudflared strin
 		}
 	}
 	return a.mutate(func(c *agentConfig) error {
-		if mode == "relay" && c.RelayURL != "" && c.RelayURL != base {
-			return errors.New("the relay address is fixed to preserve your URLs")
-		}
-		c.Mode = mode
 		c.Name = strings.TrimSpace(name)
-		c.Cloudflared = strings.TrimSpace(cloudflared)
 		c.ComputerUse = computer
 		c.HideLocal = hideLocal
-		if mode == "relay" {
-			c.RelayURL = base
-			if key != "" {
-				c.EnrollmentKey = key
-			}
+		c.RelayURL = base
+		if key != "" {
+			c.EnrollmentKey = key
 		}
 		return nil
 	})

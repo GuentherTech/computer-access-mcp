@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,18 +52,6 @@ func rpcRequest(endpoint, method string, params any) (map[string]json.RawMessage
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	request.Header.Set("MCP-Protocol-Version", "2025-06-18")
 	client := &http.Client{Timeout: 20 * time.Second}
-	if dns := os.Getenv("TEST_CLOUDFLARE_DNS"); dns != "" {
-		resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(dns, "53"))
-		}}
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		dialer := &net.Dialer{Resolver: resolver, Timeout: 10 * time.Second}
-		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-			return dialer.DialContext(ctx, "tcp4", address)
-		}
-		defer transport.CloseIdleConnections()
-		client.Transport = transport
-	}
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
@@ -320,43 +307,4 @@ func TestPowerShell(t *testing.T) {
 			t.Fatalf("accepted invalid input: %+v", in)
 		}
 	}
-}
-
-func TestLiveCloudflareTunnel(t *testing.T) {
-	if os.Getenv("TEST_CLOUDFLARE") != "1" {
-		t.Skip("set TEST_CLOUDFLARE=1 to test a real public tunnel")
-	}
-	binary, err := exec.LookPath("cloudflared")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(newHandler(testToken, testShell(t)))
-	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
-	defer cancel()
-	var logs bytes.Buffer
-	tunnel, err := startTunnel(ctx, binary, server.URL, &logs)
-	if err != nil {
-		t.Log(logs.String())
-		t.Fatal(err)
-	}
-	defer func() {
-		tunnel.stop()
-		if t.Failed() {
-			t.Log(logs.String())
-		}
-	}()
-	// Cloudflare prints its hostname before the edge connection is ready.
-	deadline := time.Now().Add(75 * time.Second)
-	for {
-		_, err = rpcRequest(tunnel.url+"/mcp", "ping", map[string]any{})
-		if err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal(err)
-		}
-		time.Sleep(time.Second)
-	}
-	verifyMCP(t, tunnel.url+"/mcp")
 }

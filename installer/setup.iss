@@ -1,9 +1,6 @@
 #define AppName "Computer Access"
 #define AppExe "computer-access-mcp.exe"
 #define AppVersion GetStringFileInfo(SourcePath + "..\dist\" + AppExe, "ProductVersion")
-#ifndef CloudflaredPath
-  #define CloudflaredPath SourcePath + "..\dist\cloudflared.exe"
-#endif
 
 [Setup]
 AppId=GuentherTech.ComputerAccess
@@ -36,7 +33,6 @@ Name: "startup"; Description: "Start at login"; Flags: unchecked
 [Files]
 Source: "..\dist\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\computer-access-assist.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#CloudflaredPath}"; DestDir: "{app}"; DestName: "cloudflared.exe"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "GuentherTech.ComputerAccess"

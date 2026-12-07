@@ -1,6 +1,6 @@
 # Deploy the relay to Railway
 
-The desktop agent can connect directly through Cloudflare or use a hosted relay. Railway hosts only the relay. PowerShell runs on each agent PC.
+The desktop agent uses a relay for remote connections. Railway hosts only the relay. PowerShell runs on each agent PC.
 
 ## Configure the Railway service
 

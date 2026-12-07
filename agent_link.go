@@ -66,31 +66,18 @@ func (a *agent) connectLoop(ctx context.Context) {
 	defer a.setStatus(false, nil)
 	delay := time.Second
 	for ctx.Err() == nil {
-		c := a.snapshot()
-		if c.RelayURL == "" {
-			a.setStatus(false, nil)
-			select {
-			case <-ctx.Done():
-				return
-			case <-a.wake:
-				continue
-			}
-		}
-		err := a.register(ctx, c)
-		if err == nil && !c.Enabled {
-			a.setStatus(false, nil)
-			select {
-			case <-ctx.Done():
-				return
-			case <-a.wake:
-				continue
-			}
-		}
-		if err == nil {
-			err = a.connectOnce(ctx, c)
-		}
+		idle, err := a.connectRelay(ctx)
 		if ctx.Err() != nil {
 			return
+		}
+		if idle {
+			a.setStatus(false, nil)
+			select {
+			case <-ctx.Done():
+				return
+			case <-a.wake:
+				continue
+			}
 		}
 		a.setStatus(false, err)
 		if err == nil {
@@ -114,6 +101,27 @@ func (a *agent) connectLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func (a *agent) connectRelay(ctx context.Context) (idle bool, err error) {
+	a.mu.Lock()
+	c := a.config
+	attempt, cancel := context.WithCancel(ctx)
+	a.cancelRelay = cancel
+	a.mu.Unlock()
+	defer cancel()
+
+	if c.RelayURL == "" {
+		return true, nil
+	}
+	err = a.register(attempt, c)
+	if err == nil && c.Enabled {
+		err = a.connectOnce(attempt, c)
+	}
+	if attempt.Err() != nil {
+		return false, nil
+	}
+	return !c.Enabled && err == nil, err
 }
 
 type muxListener struct{ *yamux.Session }
@@ -146,7 +154,7 @@ func (a *agent) connectOnce(ctx context.Context, c agentConfig) error {
 	defer session.Close()
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == link.AssistPath+"/"+c.DeviceID {
-			a.acceptAssist(w, r, "relay")
+			a.acceptAssist(w, r)
 			return
 		}
 		a.serveService(w, r)
@@ -157,7 +165,14 @@ func (a *agent) connectOnce(ctx context.Context, c agentConfig) error {
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(muxListener{session}) }()
 	defer server.Close()
-	a.setStatus(true, nil)
+	a.mu.Lock()
+	if ctx.Err() != nil {
+		a.mu.Unlock()
+		return nil
+	}
+	a.connected = true
+	a.lastError = ""
+	a.mu.Unlock()
 	for {
 		select {
 		case <-ctx.Done():
@@ -168,6 +183,9 @@ func (a *agent) connectOnce(ctx context.Context, c agentConfig) error {
 			return errors.New("Relay connection closed. Reconnecting automatically.")
 		case <-a.wake:
 			latest := a.snapshot()
+			if latest.RelayURL != c.RelayURL {
+				return nil
+			}
 			if err := a.register(ctx, latest); err != nil {
 				return err
 			}
