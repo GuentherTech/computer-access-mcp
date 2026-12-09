@@ -120,6 +120,7 @@ func runAgent(args []string) error {
 		return errors.New("working folder must be a directory")
 	}
 	a.builtinToken = link.NewSecret()
+	a.adminEnabled = adminWorkerSupported && !*headless
 	a.builtinHost = newRoutedMCPHost(a.builtinToken, &powerShell{lookup: func() (string, error) { return findPowerShell(*pwsh) }, workdir: dir, slots: make(chan struct{}, 4)}, a)
 	a.builtinHandler = a.builtinHost
 	a.mu.Lock()

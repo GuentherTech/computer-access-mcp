@@ -43,6 +43,9 @@ func newRoutedMCPServer(shell *powerShell, serverInstructions string, a *agent) 
 	if a != nil {
 		serverInstructions += "\nCall list_devices to discover exposed computers. Pass the device label or ID to powershell for a specific computer. " +
 			"If device is omitted, PowerShell targets the main computer when exposed. Use device_list_tools and device_call_tool for desktop tools on assisted computers. Built-in desktop_ tools target the main computer."
+		if a.adminEnabled {
+			serverInstructions += "\nWhen a local task requires administrator rights, call activate_uac and have the user approve Windows UAC. Check status until active before continuing. Start a fresh desktop session after switching modes. Call activate_uac with action=stop when the administrative work is finished."
+		}
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "computer-access-mcp", Version: "0.1.0"}, &mcp.ServerOptions{Instructions: serverInstructions})
 	tool := &mcp.Tool{
@@ -53,6 +56,10 @@ func newRoutedMCPServer(shell *powerShell, serverInstructions string, a *agent) 
 		mcp.AddTool(server, tool, shell.call)
 	} else {
 		registerDeviceTools(server, tool, shell, a)
+		if a.adminEnabled {
+			a.registerAdminTool(server)
+			server.AddReceivingMiddleware(a.routeAdminDesktop)
+		}
 	}
 	return server
 }

@@ -27,6 +27,9 @@ func main() {
 
 func run() error {
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "admin-worker" {
+		return runAdminWorker(args[1:])
+	}
 	mode := "agent"
 	if len(args) > 0 && (args[0] == "agent" || args[0] == "relay" || args[0] == "quick") {
 		mode = args[0]

@@ -14,6 +14,8 @@ Computer access uses PowerShell 7 when available and falls back to Windows Power
 
 Closing the window keeps the app running in the system tray. Use the tray menu to reopen it, turn access off, or quit. Quit before you upgrade or uninstall.
 
+When a task needs administrator rights, your assistant can call `activate_uac`. Approve the Windows prompt on the PC to let that MCP service use an administrator worker for PowerShell and desktop control. The assistant can end admin mode when the task is done.
+
 ## How you connect
 
 Use the hosted relay for stable service URLs, or deploy your own. See [Deploy the relay](docs/deploy.md).
@@ -30,7 +32,7 @@ Each service still requires its generated bearer token. The enrollment key only 
 
 ## Services
 
-A service is one MCP endpoint with its own URL and token. All services run PowerShell as you. Separate services let you give each assistant its own credentials, so you can cut one off without touching the others.
+A service is one MCP endpoint with its own URL and token. By default, PowerShell runs under the account that started the app. Separate services let you give each assistant its own credentials, so you can cut one off without touching the others.
 
 In the app you can add services, rename them, and turn each one on or off. **Stop** turns off all of them. Rotating a URL or token cuts off the old one immediately, and deleting a service revokes both.
 

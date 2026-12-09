@@ -63,6 +63,12 @@ All services expose the built-in PowerShell MCP server. The public service root 
 
 Service names are editable directly in the service panel with Save changes and Cancel. Adding a service requires only a name. Local HTTP destinations and upstream bearer tokens are no longer supported. Existing saved HTTP proxy services are removed on upgrade without changing PowerShell service identities.
 
+## Administrator mode
+
+`activate_uac` is available on the Windows tray agent when the main computer is exposed. Call with `{"action":"start"}` to request Windows administrator approval, then check `{"action":"status"}`. Once the mode is `administrator`, local PowerShell and desktop calls for the requesting MCP service use the elevated worker. Clients sharing the service token share its mode. Start a fresh desktop session after changing modes. Quick Assist computers use their own permissions.
+
+The worker uses the approving Windows account's home folder by default. It looks for PowerShell 7 under Program Files and otherwise uses Windows PowerShell. Call `{"action":"stop"}` to end the session. It also ends if the service loses its relay connection, its credentials change, or its local access is disabled. Other MCP services keep using their regular permissions.
+
 ## Windows desktop control
 
 Desktop control is a device-wide setting. It exposes these tools on the same authenticated endpoint as PowerShell. Quick Assist uses the main PC's **Allow desktop control** setting for every new session. Changing the setting ends active Quick Assist sessions so the next pairing uses the new setting. The Windows desktop must be signed in and unlocked.
@@ -103,6 +109,6 @@ On Windows, the entire private configuration is encrypted with current-user DPAP
 
 The relay terminates HTTPS and can see proxied requests, credentials presented by clients, and responses. Its operator is trusted. The application does not add end-to-end encryption through the relay or retain a command audit history.
 
-PowerShell runs with the launching account's permissions. Model instructions do not provide a sandbox. Anyone with a PowerShell service URL and password can execute commands with that account's permissions. The installer does not grant administrator rights to the agent.
+PowerShell runs with the permissions of the process handling the call. Anyone with a PowerShell service URL and password can execute commands with that service's current permissions, including administrator permissions while its approved worker is active.
 
 The desktop tools report locked desktops and input delivery failures as MCP tool errors. PowerShell access is independent of desktop control.

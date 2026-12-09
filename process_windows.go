@@ -4,6 +4,7 @@ package main
 
 import (
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"syscall"
 
@@ -38,7 +39,11 @@ func configureProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Cancel = func() error {
 		// Kill descendants too, including native programs started by PowerShell.
-		killer := exec.Command("taskkill", "/PID", strconv.Itoa(cmd.Process.Pid), "/T", "/F")
+		dir, err := windows.GetSystemDirectory()
+		if err != nil {
+			return cmd.Process.Kill()
+		}
+		killer := exec.Command(filepath.Join(dir, "taskkill.exe"), "/PID", strconv.Itoa(cmd.Process.Pid), "/T", "/F")
 		killer.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		if err := killer.Run(); err != nil {
 			return cmd.Process.Kill()

@@ -41,6 +41,14 @@ func registerDeviceTools(server *mcp.Server, powershellTool *mcp.Tool, shell *po
 		ctx, cancel := deviceCallContext(ctx, access)
 		defer cancel()
 		if client == nil {
+			worker, err := a.activeAdmin(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			if worker != nil {
+				result, err := callAdminTool(ctx, worker, "powershell", input.commandInput)
+				return result, nil, err
+			}
 			result, out, err := shell.call(ctx, req, input.commandInput)
 			return result, out, err
 		}

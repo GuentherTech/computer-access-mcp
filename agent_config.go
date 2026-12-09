@@ -62,6 +62,8 @@ type agent struct {
 	localAccess    context.Context
 	stopLocal      context.CancelFunc
 	hostname       string
+	admin          *adminWorker
+	adminEnabled   bool
 }
 
 func defaultConfigPath() (string, error) {
@@ -183,6 +185,9 @@ func (a *agent) mutate(fn func(*agentConfig) error) error {
 	}
 	previous := a.config
 	a.config = c
+	if a.admin != nil && (c.HideLocal || c.RelayURL != previous.RelayURL || c.ComputerUse.Enabled != previous.ComputerUse.Enabled) {
+		a.admin.cancel()
+	}
 	if c.RelayURL != previous.RelayURL && a.cancelRelay != nil {
 		a.cancelRelay()
 	}
